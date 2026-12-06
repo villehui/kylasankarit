@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2a2216">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Kyläsankarit</title>
+<!--HEADLINKS-->
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#0b0f0a;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none;touch-action:none}
+#cv{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+.hud{display:none}
+body.ingame .hud{display:flex}
+#top{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top) + 4px) 5px 4px;gap:3px;align-items:center;background:linear-gradient(#2a2216ee,#2a2216cc);color:#fff;font-weight:700;font-size:14px;z-index:5}
+.sp{flex:1}
+.res{background:#00000055;border-radius:10px;padding:4px 6px;white-space:nowrap}
+#sub{position:fixed;top:calc(env(safe-area-inset-top) + 44px);left:0;right:0;justify-content:space-between;gap:8px;padding:2px 8px;z-index:4;pointer-events:none;font-size:13px;font-weight:700;color:#fff}
+#sub span{background:#000a;border-radius:8px;padding:3px 8px}
+#sub span:empty{display:none}
+.res.full{background:#c0392b;animation:pulse 1s infinite}
+#wave{color:#ffd27f;white-space:nowrap}
+#wave.soon{color:#ff6b5b;animation:pulse .8s infinite}
+@keyframes pulse{50%{opacity:.6}}
+.tb{flex:none;width:36px;height:36px;border-radius:10px;border:0;background:#f3e3b5;font-size:18px;padding:0}
+#friend{font-weight:600}
+#msgs{position:fixed;bottom:calc(var(--ph) + 8px);left:70px;right:120px;display:flex;flex-direction:column;align-items:center;gap:5px;z-index:6;pointer-events:none}
+#hint{background:#fff8dcf2;color:#4a3410;border-radius:14px;padding:6px 10px;font-size:13.5px;font-weight:700;text-align:center;z-index:4;box-shadow:0 2px 8px #0006;pointer-events:none}
+#toasts{display:flex;flex-direction:column;align-items:center;gap:5px}
+.toast{background:#000c;color:#fff;border-radius:12px;padding:7px 12px;font-size:14px;font-weight:600;transition:opacity .5s;text-align:center}
+.toast.tap{pointer-events:auto;background:#7a1f12e8;border:2px solid #ffb39f}
+.toast.out{opacity:0}
+#side{position:fixed;left:6px;bottom:calc(var(--ph) + 8px);flex-direction:column;gap:8px;z-index:5}
+.sb{position:relative;width:58px;height:54px;border-radius:14px;border:2px solid #8a6d3b;background:linear-gradient(#f7ebc8,#dcc187);font-size:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0;line-height:1;box-shadow:0 2px 6px #0007}
+.sb span{font-size:10px;font-weight:700;color:#3a2a10;margin-top:2px}
+.badge{position:absolute;top:-6px;right:-6px;background:#e74c3c;color:#fff;border-radius:10px;font-size:12px;font-weight:800;padding:2px 6px;font-style:normal;display:none}
+#mini{position:fixed;right:6px;bottom:calc(var(--ph) + 8px);width:108px;height:108px;border:2px solid #8a6d3b;border-radius:8px;background:#111;z-index:5;touch-action:none;box-shadow:0 2px 6px #0007}
+:root{--ph:108px}
+#panel{position:fixed;left:0;right:0;bottom:0;background:linear-gradient(#3a2e1ef2,#2a2216f8);border-top:3px solid #8a6d3b;padding:6px 8px calc(env(safe-area-inset-bottom) + 6px);flex-direction:column;gap:5px;z-index:5;min-height:var(--ph)}
+#panel.empty{min-height:0}
+#pinfo{color:#fff;font-size:13.5px;font-weight:600;min-height:18px;line-height:1.25}
+#pbtns{display:flex;flex-wrap:wrap;gap:5px;padding-bottom:2px}
+#pbtns:empty{display:none}
+#pbtns::-webkit-scrollbar{display:none}
+.btn{position:relative;flex:none;width:calc((100% - 20px)/5);max-width:78px;height:66px;border-radius:14px;border:2px solid #8a6d3b;background:linear-gradient(#f7ebc8,#dcc187);color:#3a2a10;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:2px;line-height:1.05;box-shadow:0 2px 0 #5b4520}
+.btn:active{transform:translateY(2px);box-shadow:none}
+.btn b{font-size:25px;font-weight:400}
+.btn i{font-style:normal;font-size:11px;font-weight:700;margin-top:2px}
+.btn small{font-size:10px;margin-top:1px;white-space:nowrap}
+.btn.no{opacity:.45;filter:grayscale(.6)}
+.btn.green{background:linear-gradient(#b8f0c0,#6cc77d)}
+.btn.red{background:linear-gradient(#ffd0c8,#f08f80)}
+.btn.gray{background:linear-gradient(#eee,#c9c9c9)}
+.btn .badge{display:none}
+#pause,#lag{position:fixed;inset:0;background:#000a;z-index:8;align-items:center;justify-content:center;flex-direction:column;color:#fff;font-size:30px;font-weight:800;gap:16px;display:none}
+#lag{font-size:18px;text-align:center;padding:20px;background:#000b}
+#screen{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;padding:14px;background:radial-gradient(circle at 50% 30%,#4f7a3a,#1d2b16 75%);overflow:auto;touch-action:pan-y}
+body.ingame #screen{background:#000b}
+#screen.show{display:flex}
+.card{background:#f6ecd2;color:#3a2a10;border-radius:20px;padding:18px 18px 14px;width:100%;max-width:420px;box-shadow:0 8px 30px #000a;border:3px solid #8a6d3b;margin:auto;user-select:text}
+.card h1{margin:0 0 4px;font-size:32px;text-align:center}
+.card h2{margin:0 0 8px;font-size:24px;text-align:center}
+.card p{margin:8px 0;font-size:15px;line-height:1.35}
+.sub{text-align:center;color:#6a5330}
+.small{font-size:13px!important;color:#6a5330}
+.lbl{display:block;font-weight:700;margin:12px 0 8px}
+.lbl input,.codein{display:block;width:100%;font-size:20px;padding:10px 12px;border-radius:12px;border:2px solid #8a6d3b;margin-top:4px;background:#fffdf5;user-select:text;touch-action:manipulation}
+.codein{font-size:44px;text-align:center;letter-spacing:12px;font-family:ui-monospace,monospace;font-weight:800}
+.diff{display:flex;gap:6px;align-items:center;margin:6px 0 10px;font-weight:700}
+.diff button{flex:1;padding:9px 4px;border-radius:12px;border:2px solid #8a6d3b;background:#fffdf5;font-size:15px;font-weight:700}
+.diff button.on{background:#ffd966;box-shadow:inset 0 0 0 2px #c79a00}
+.big,.big2{display:block;width:100%;padding:14px;margin:8px 0;border-radius:16px;border:0;font-size:20px;font-weight:800;color:#fff;background:linear-gradient(#5cbf60,#2e8b3d);box-shadow:0 4px 0 #1f5e2a;touch-action:manipulation}
+.big.blue{background:linear-gradient(#5aa4ff,#2f6fd6);box-shadow:0 4px 0 #1d4590}
+.big:disabled{opacity:.45}
+.big2{background:#fffdf5;color:#3a2a10;border:2px solid #8a6d3b;box-shadow:none;font-size:17px;padding:11px}
+.row{display:flex;gap:8px}.row .big2{flex:1}
+.code{font-size:64px;font-weight:900;text-align:center;letter-spacing:14px;font-family:ui-monospace,monospace;color:#2f6fd6;background:#fffdf5;border-radius:16px;border:3px dashed #8a6d3b;margin:8px 0;padding:4px 0 4px 14px}
+.stat{text-align:center;font-weight:700;min-height:22px}
+.help p{font-size:14.5px}
+.disc{font-size:11.5px!important;color:#7a6440;text-align:center;margin:10px 0 0!important;line-height:1.3}
+.plist{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0;font-weight:700}
+.plist div{background:#fffdf5;border:2px solid #8a6d3b;border-radius:10px;padding:4px 10px}
+.gift{margin:8px 0}.gift b{display:block;margin-bottom:2px}.gift .big2{margin:2px 0;font-size:18px}
+@media (max-height:460px){
+  .btn{width:62px;height:58px}
+  .card{padding:12px 16px}.card p{margin:4px 0}.big,.big2{padding:10px;margin:6px 0}.lbl{margin:6px 0}.btn b{font-size:21px}.btn i{font-size:10px}.btn small{font-size:9px}
+  #mini{width:84px;height:84px}
+  .sb{width:50px;height:44px;font-size:18px}
+  .card h1{font-size:26px}.code{font-size:48px}
+}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<div id="top" class="hud">
+  <div class="res" id="rw">🪵 0</div><div class="res" id="rf">🍖 0</div><div class="res" id="rg">🪙 0</div><div class="res" id="rp">👥 0/0</div>
+  <div class="sp"></div>
+  <button class="tb" id="bGift" title="Lahja">🎁</button><button class="tb" id="bPause" title="Tauko">⏸</button><button class="tb" id="bHelp" title="Ohjeet">❓</button>
+</div>
+<div id="sub" class="hud"><span id="wave"></span><span id="friend"></span></div>
+<div id="msgs"><div id="toasts"></div><div id="hint" style="display:none"></div></div>
+<div id="side" class="hud">
+  <button class="sb" id="bIdle">💤<span>Laiskat</span><em class="badge" id="idleN"></em></button>
+  <button class="sb" id="bArmy">⚔️<span>Sotilaat</span></button>
+  <button class="sb" id="bHome">🏰<span>Koti</span></button>
+</div>
+<canvas id="mini" class="hud"></canvas>
+<div id="panel" class="hud"><div id="pinfo"></div><div id="pbtns"></div></div>
+<div id="pause">⏸ Tauko<button class="big" id="bResume" style="width:220px">▶️ Jatka</button></div>
+<div id="lag">📴 Yhteys kaveriin pätkii…<br><span style="font-size:14px;font-weight:600">Pidä kaverin puhelimen näyttö päällä.</span><button class="big blue" id="bReconnect" style="width:240px">🔌 Yhdistä uudelleen</button></div>
+<div id="screen"></div>
+<script>/*PEERJS*/</script>
+<script>
+/*GAME*/
+</script>
+</body>
+</html>
