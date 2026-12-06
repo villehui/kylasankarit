@@ -51,12 +51,18 @@ Family Linkissä sivun voi tarvittaessa merkitä aina sallituksi samalla tavalla
 - **Kartat:** 🌲 Metsämaa (paljon metsää), 🏞️ Järvimaa (järviä ja siltoja), 🌼 Niittymaa (avara, enemmän kultaa ja marjoja) ja ❄️ Talvimaa (luminen metsä). 🎲 Arvonta valitsee kartan sattumanvaraisesti. Jokainen peli arpoo kartan yksityiskohdat uudestaan.
 - **Korjaaminen:** rosvojen rikkoman rakennuksen voi korjata valitsemalla kyläläisen ja napauttamalla rakennusta. Yksi puu korjaa 10 kestopistettä.
 
+## Grafiikka ja äänet
+
+- Grafiikka on piirretty koodilla: valo ja varjot, heiluvat puut, kimmeltävä vesi, savuavat piiput sekä pilvien varjot ja lintuparvet.
+- Musiikki syntyy pelissä Web Audiolla, eikä äänitiedostoja tarvita. Kylässä soi rauhallinen *Kylän aamu* (luuttu, huilu ja luonnon äänet). Kun rosvoja näkyy, kuuluu torvimerkki ja *Rumpujen kutsu* alkaa. Kun taistelu on ohi, musiikki palaa kylämusiikkiin.
+- Yläpalkin äänipainike vaihtaa tilaa: 🎵 musiikki ja äänet → 🔊 vain äänitehosteet → 🔇 hiljaa. Valinta muistetaan.
+
 ## Tiedostot
 
 | Tiedosto | Mitä se on |
 |---|---|
 | `index.html` | Valmis peli yhtenä tiedostona. Tämän GitHub Pages julkaisee. |
-| `src/` | Pelin lähdekoodi: `sim.js` (pelilogiikka), `draw.js` (grafiikka), `main.js` (ohjaus, valikot ja verkko), `index.html` (pohja ja tyylit). |
+| `src/` | Pelin lähdekoodi: `sim.js` (pelilogiikka), `draw.js` (grafiikka), `music.js` (musiikki ja äänet), `main.js` (ohjaus, valikot ja verkko), `index.html` (pohja ja tyylit). |
 | `vendor/peerjs.min.js` | PeerJS-kirjasto (MIT-lisenssi), joka upotetaan peliin. |
 | `build.py` | Kokoaa `src/`-kansion tiedostot uudeksi `index.html`:ksi: `python3 build.py`. |
 | `manifest.webmanifest`, `icons/` | Asetukset ja kuvakkeet, joiden avulla peli asentuu puhelimeen kuin sovellus. |

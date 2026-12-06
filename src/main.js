@@ -14,17 +14,17 @@ let myName = '', diff = 'easy', mapSel = 'forest';
 try { myName = localStorage.getItem('ks_name') || ''; diff = localStorage.getItem('ks_diff') || 'easy'; mapSel = localStorage.getItem('ks_map') || 'forest'; } catch (e) {}
 
 // ================= ÄÄNET =================
-let AC = null;
 function beep(kind) {
   try {
-    if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)();
+    if (!sndInit()) return;
+    const AC = Snd.ac;
     const seq = { alert: [[440, .12], [330, .18]], done: [[660, .08], [880, .14]], win: [[523, .12], [659, .12], [784, .12], [1046, .3]], gift: [[784, .08], [988, .12]], click: [[600, .03]] }[kind] || [];
     let t = AC.currentTime;
     for (const [f, d] of seq) {
       const o = AC.createOscillator(), g = AC.createGain();
       o.type = kind === 'alert' ? 'square' : 'triangle'; o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(kind === 'click' ? 0.05 : 0.15, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
-      o.connect(g).connect(AC.destination); o.start(t); o.stop(t + d + 0.02); t += d;
+      o.connect(g).connect(Snd.sfx); o.start(t); o.stop(t + d + 0.02); t += d;
     }
   } catch (e) {}
 }
@@ -313,7 +313,7 @@ function zoomAt(sx, sy, nz) {
 }
 
 // ================= PIIRTOSILMUKKA =================
-let lastVis = 0, lastHud = 0, lastMini = 0;
+let lastVis = 0, lastHud = 0, lastMini = 0, lastMus = 0, sndStarted = false;
 function frame() {
   requestAnimationFrame(frame);
   if (!V || !terrainCv || !document.body.classList.contains('ingame')) return;
@@ -325,6 +325,7 @@ function drawFrame() {
   if (now - lastVis > 250) { lastVis = now; computeVis(); }
   if (now - lastHud > 250) { lastHud = now; updateHUD(); updatePanel(); }
   if (now - lastMini > 500) { lastMini = now; drawMini(); }
+  if (now - lastMus > 1000) { lastMus = now; musicUpdate([...V.ents.values()].some(e => e.o === BAN && e.kind === 'u' && visibleEnt(e))); }
   const z = cam.z;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#0b0f0a'; ctx.fillRect(0, 0, W, H);
   ctx.setTransform(dpr * z, 0, 0, dpr * z, -cam.x * dpr * z, -cam.y * dpr * z);
@@ -342,11 +343,13 @@ function drawFrame() {
     if (e.kind === 'b') { if (inView(e)) blds.push(e); }
     else { const p = rpos(e, now); if (p[0] > cam.x - 40 && p[0] < cam.x + W / z + 40 && p[1] > cam.y - 40 && p[1] < cam.y + H / z + 40) units.push([e, p]); }
   }
+  waterShimmer(ctx, V, x0, y0, x1, y1, t);
   for (const b of blds) if (b.t === 'farm') drawBld(ctx, b, t, selSet.has(b.id));
   // luonnonvarat
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * MW + x; const r = V.rt[i]; if (!r || !FOG.exp[i]) continue;
-    if (r === 1) ctx.drawImage(SPR.trees[(x * 7 + y * 13) % 4], x * TILE, y * TILE - 10, 32, 42);
+    if (r === 1) { const sway = Math.sin(t * 1.3 + (x * 7 + y * 13) * .7) * .7; ctx.drawImage(SPR.trees[(x * 7 + y * 13) % 4], x * TILE - 2 + sway, y * TILE - 14, 36, 46); }
+    else if (r === 2) { ctx.drawImage(SPR.gold, x * TILE, y * TILE, 32, 32); const tw = Math.sin(t * 3 + i * 1.7); if (tw > .85) { const a = (tw - .85) / .15; ctx.strokeStyle = 'rgba(255,248,210,' + a.toFixed(2) + ')'; ctx.lineWidth = 1.2; const sx = x * TILE + 19, sy = y * TILE + 12; ctx.beginPath(); ctx.moveTo(sx, sy - 4); ctx.lineTo(sx, sy + 4); ctx.moveTo(sx - 4, sy); ctx.lineTo(sx + 4, sy); ctx.stroke(); } }
     else if (r === 4) drawFish(ctx, x * TILE, y * TILE, t, x * 7 + y * 13);
     else ctx.drawImage(r === 2 ? SPR.gold : SPR.berry, x * TILE, y * TILE, 32, 32);
   }
@@ -389,9 +392,11 @@ function drawFrame() {
   MARK = MARK.filter(m => now - m.t < 600);
   for (const m of MARK) { const k = (now - m.t) / 600; ctx.strokeStyle = m.c; ctx.globalAlpha = 1 - k; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(m.x, m.y, 4 + k * 12, 2 + k * 6, 0, 0, Math.PI * 2); ctx.stroke(); }
   ctx.globalAlpha = 1;
+  // tunnelma: pilvien varjot ja linnut ruudun päälle
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  drawMood(ctx, W, H, t, cam.x, cam.y, cam.z);
   // laatikkovalinta
   if (gesture && gesture.type === 'box') {
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
     ctx.strokeRect(Math.min(gesture.sx, gesture.cx), Math.min(gesture.sy, gesture.cy), Math.abs(gesture.cx - gesture.sx), Math.abs(gesture.cy - gesture.sy));
     ctx.setLineDash([]);
@@ -752,6 +757,9 @@ $('#bHome').onclick = () => {
   else { const b = BASES[me]; centerOn((b.tx + 1.5) * TILE, (b.ty + 1.5) * TILE); }
 };
 $('#bPause').onclick = () => sendCmd({ c: 'pause' });
+const SND_ICON = ['🔇', '🔊', '🎵'], SND_TXT = ['🔇 Kaikki äänet pois', '🔊 Vain äänitehosteet (ei musiikkia)', '🎵 Musiikki ja äänet päällä'];
+$('#bSnd').textContent = SND_ICON[Snd.mode];
+$('#bSnd').onclick = () => { sndInit(); const m = (Snd.mode + 2) % 3; sndSetMode(m); $('#bSnd').textContent = SND_ICON[m]; toast(SND_TXT[m]); };
 $('#bResume').onclick = () => sendCmd({ c: 'pause' });
 $('#bHelp').onclick = () => showHelp(true);
 $('#bGift').onclick = () => {
@@ -828,6 +836,7 @@ let trapArmed = false;
 function inGame() { return !!(V && document.body.classList.contains('ingame') && V.status === 'play'); }
 function armTrap() { if (trapArmed || !inGame() || window.ARTIFACT_BUILD) return; try { history.pushState({ ks: 1 }, ''); trapArmed = true; } catch (e) {} }
 document.addEventListener('pointerdown', armTrap, true);
+document.addEventListener('pointerdown', () => { if (!sndStarted && inGame()) { sndStarted = true; soundStart(); } }, true);
 window.addEventListener('popstate', () => {
   if (!trapArmed) return;
   trapArmed = false;
@@ -957,6 +966,7 @@ function showHelp(inGame) {
   <p>⚔️ <b>Taistele:</b> paina ⚔️-nappia (valitsee kaikki sotilaat) ja napauta rosvoa tai leiriä.</p>
   <p>🏠 Jokainen talo antaa tilaa 5 uudelle ukolle. 💤-nappi näyttää kyläläisen, jolla ei ole töitä.</p>
   <p>👫 <b>Yhteispeli:</b> 1–4 pelaajaa. Yksi luo pelin ja muut liittyvät koodilla. Rosvot hyökkäävät vuorotellen jokaisen kylään.</p>
+  <p>🎵 Yläpalkin äänipainike vaihtaa: musiikki ja äänet → vain äänet → hiljaa. Kun rosvoja näkyy, soi taistelumusiikki.</p>
   <p>🎁 Voit antaa kavereille lahjaksi tavaraa. ⏸ pysäyttää pelin kaikilta.</p>
   <p>↩️ <b>Jos peli sulkeutuu vahingossa:</b> peli tallentuu itsestään. Avaa peli uudestaan ja paina <b>▶️ Jatka peliä</b>. Kaverit pääsevät takaisin napista <b>🔌 Palaa peliin</b>.</p>
   <p>🏰 Kun mitään ei ole valittuna, alhaalla on napit omille rakennuksille. Valitun ukon saa pois valinnasta napauttamalla sitä uudestaan.</p>
