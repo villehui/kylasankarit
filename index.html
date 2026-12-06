@@ -1237,11 +1237,19 @@ function drawMood(g, W, H, t, camx, camy, z) {
     g.beginPath(); g.ellipse(sx + 90 * z, sy + 20 * z, 100 * z, 42 * z, 0, 0, Math.PI * 2); g.fill();
   }
   if (MOOD.birds) {
-    g.strokeStyle = 'rgba(30,25,20,.7)'; g.lineWidth = 1.6; g.lineCap = 'round';
-    const cyc = (t % 40) / 40; // parvi lentää ruudun yli puolen minuutin välein
-    if (cyc < .55) for (let i = 0; i < 4; i++) {
-      const x = -60 + cyc / .55 * (W + 120) + i * 16, y = H * .22 + Math.sin(t * .8 + i) * 8 + i * 9 - cyc * 40, f = Math.sin(t * 9 + i * 2) * 3;
-      g.beginPath(); g.moveTo(x - 6, y - f); g.quadraticCurveTo(x - 2, y - 2, x, y); g.quadraticCurveTo(x + 2, y - 2, x + 6, y - f); g.stroke();
+    // parvi lentää kartalla (maailman koordinaateissa), joten se ei seuraa kameraa.
+    // Uusi parvi syntyy noin puolen minuutin välein juuri näkymän vasemman reunan ulkopuolelle.
+    const B = drawMood.flock;
+    if (!B || t - B.t0 > 26) drawMood.flock = { t0: t, x: camx - 60, y: camy + (H / z) * (0.18 + Math.random() * 0.3), vx: 55 + Math.random() * 15, vy: -8 - Math.random() * 8 };
+    const F = drawMood.flock, age = t - F.t0;
+    if (age < 22) {
+      g.strokeStyle = 'rgba(30,25,20,.7)'; g.lineWidth = 1.6 * Math.max(.7, z); g.lineCap = 'round';
+      for (let i = 0; i < 4; i++) {
+        const wx = F.x + F.vx * age + i * 16 - (i % 2) * 6, wy = F.y + F.vy * age + i * 9 + Math.sin(t * .8 + i) * 6;
+        const x = (wx - camx) * z, y = (wy - camy) * z, f = Math.sin(t * 9 + i * 2) * 3 * z, w = 6 * z;
+        if (x < -20 || x > W + 20 || y < -20 || y > H + 20) continue;
+        g.beginPath(); g.moveTo(x - w, y - f); g.quadraticCurveTo(x - w / 3, y - 2 * z, x, y); g.quadraticCurveTo(x + w / 3, y - 2 * z, x + w, y - f); g.stroke();
+      }
     }
   }
 }
