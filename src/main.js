@@ -35,13 +35,13 @@ function beep(kind) {
 const Net = { peer: null, bc: null, host: null, clients: [] }; // clients: {cid, name, conn, slot}
 let lastSnapRecv = 0, joinCode = '', lobbyNames = [];
 let myCid = '';
-try { myCid = sessionStorage.getItem('ks_cid') || ''; if (!myCid) { myCid = Math.random().toString(36).slice(2, 10); sessionStorage.setItem('ks_cid', myCid); } } catch (e) { myCid = Math.random().toString(36).slice(2, 10); }
+try { const st = LOCAL ? sessionStorage : localStorage; myCid = st.getItem('ks_cid') || ''; if (!myCid) { myCid = Math.random().toString(36).slice(2, 10); st.setItem('ks_cid', myCid); } } catch (e) { myCid = Math.random().toString(36).slice(2, 10); }
 function sendTo(c, o) { if (c && c.open) { try { c.send(o); } catch (e) {} } }
 function netSend(o) { sendTo(Net.host, o); } // liittyjä -> isäntä
 function broadcast(o) { for (const cl of Net.clients) sendTo(cl.conn, o); }
 function randCode() { return String(1000 + Math.floor(Math.random() * 9000)); }
 
-function hostListen(code, cb) {
+function hostListen(code, cb, keep) {
   if (LOCAL) {
     const bc = new BroadcastChannel('ks-' + code); Net.bc = bc;
     const conns = {};
@@ -58,7 +58,12 @@ function hostListen(code, cb) {
   peer.on('open', () => cb.ready(code));
   peer.on('error', err => {
     console.warn('peer error', err.type);
-    if (err.type === 'unavailable-id') { peer.destroy(); hostListen(randCode(), cb); }
+    if (err.type === 'unavailable-id') {
+      peer.destroy();
+      // palautetussa pelissä yritetään saada sama koodi takaisin (palvelin vapauttaa sen hetken päästä)
+      if (keep && ++keep.tries < 10) setTimeout(() => hostListen(code, cb, keep), 4000);
+      else hostListen(randCode(), cb);
+    }
     else if (['network', 'server-error', 'socket-error', 'browser-incompatible', 'ssl-unavailable'].includes(err.type)) cb.err(err.type);
   });
   peer.on('disconnected', () => setTimeout(() => { if (!peer.destroyed) try { peer.reconnect(); } catch (e) {} }, 1500));
@@ -130,7 +135,11 @@ function sendStart(cl) {
 function clientData(d) {
   lastSnapRecv = performance.now();
   if (d.t === 'lobby') { lobbyNames = d.players || []; const el = $('#jstat'); if (el) el.innerHTML = '✅ Yhdistetty! Odotetaan että ' + esc(lobbyNames[0] || 'isäntä') + ' aloittaa pelin…' + lobbyHtml(lobbyNames); }
-  else if (d.t === 'start') { V = makeClientView(d); me = d.you | 0; mode = 'client'; startView(); }
+  else if (d.t === 'start') {
+    V = makeClientView(d); me = d.you | 0; mode = 'client'; reconnTries = 0;
+    try { localStorage.setItem('ks_join', JSON.stringify({ code: joinCode, at: Date.now() })); } catch (e) {}
+    startView();
+  }
   else if (d.t === 's' && V) applySnap(d);
   else if (d.t === 'full') { const el = $('#jstat'); if (el) el.textContent = '😕 Peli on jo täynnä (4 pelaajaa) tai jo alkanut ilman sinua.'; const b = $('#jGo'); if (b) b.disabled = false; }
 }
@@ -226,7 +235,7 @@ function startView() {
       centerOn((b.tx + 1.5) * TILE, (b.ty + 1.5) * TILE);
       sel = []; placing = null; panelSig = '';
     }],
-    ['4/4 piirretään', () => { hideScreen(); document.body.classList.add('ingame'); resize(); computeVis(); updateHUD(); updatePanel(); okFrames = 0; }],
+    ['4/4 piirretään', () => { hideScreen(); document.body.classList.add('ingame'); resize(); computeVis(); updateHUD(); updatePanel(); okFrames = 0; armTrap(); saveGame(); }],
   ];
   let i = 0;
   const next = () => {
@@ -481,6 +490,12 @@ mini.addEventListener('pointerdown', e => {
 function myUnits() { return sel.map(id => V.ents.get(id)).filter(e => e && e.kind === 'u' && e.o === me); }
 function pick(wx, wy) {
   const now = performance.now(); let bu = null, bd = 16 + 10 / cam.z;
+  // napautus selvästi rakennuksen sisällä valitsee rakennuksen, vaikka vieressä seisoisi ukko (pelloilla ukot voittavat)
+  for (const e of V.ents.values()) {
+    if (e.kind !== 'b' || e.t === 'farm' || !visibleEnt(e)) continue;
+    const s = BT[e.t].s, m = 7;
+    if (wx >= e.tx * TILE + m && wx < (e.tx + s) * TILE - m && wy >= e.ty * TILE && wy < (e.ty + s) * TILE - m) return e;
+  }
   for (const e of V.ents.values()) {
     if (e.kind !== 'u' || !visibleEnt(e)) continue;
     const [x, y] = rpos(e, now); const d = Math.hypot(x - wx, y - (wy + 2));
@@ -512,7 +527,8 @@ function onTap(sx, sy) {
         if (lastTap && lastTap.t === hit.t && now - lastTap.time < 450) {
           sel = [...V.ents.values()].filter(e => e.kind === 'u' && e.o === me && e.t === hit.t && e.x > cam.x - 20 && e.x < cam.x + W / cam.z + 20 && e.y > cam.y - 20 && e.y < cam.y + H / cam.z + 20).map(e => e.id);
           toast('Valittu ' + sel.length + ' × ' + UT[hit.t].n);
-        } else sel = [hit.id];
+        } else if (sel.length === 1 && sel[0] === hit.id && lastTap && now - lastTap.time > 450) { sel = []; lastTap = null; panelSig = ''; updatePanel(); beep('click'); return; }
+        else sel = [hit.id];
         lastTap = { t: hit.t, time: now }; panelSig = ''; updatePanel(); beep('click'); return;
       }
       if (team(hit.o) !== team(me) && mine.length) { sendCmd({ c: 'atk', ids, id: hit.id }); mark(hit.x, hit.y, '#ff3b30'); return; }
@@ -520,7 +536,7 @@ function onTap(sx, sy) {
     }
     if (team(hit.o) === team(me) && mine.length) {
       const vils = mine.filter(u => u.t === 'vil');
-      if (vils.length && (!hit.done || hit.t === 'farm' || (hit.t !== 'camp' && hit.hp < maxHp(V, hit)) || (BT[hit.t].drop && vils.some(v => v.ca > 0)))) {
+      if (vils.length && (!hit.done || hit.t === 'farm' || (hit.t !== 'camp' && hit.hp < maxHp(V, hit) * 0.75))) {
         sendCmd({ c: 'help', ids, id: hit.id }); const [cx, cy] = [(hit.tx + BT[hit.t].s / 2) * TILE, (hit.ty + BT[hit.t].s / 2) * TILE]; mark(cx, cy, '#4cd964'); return;
       }
     }
@@ -552,6 +568,15 @@ function placeOk() {
 }
 
 // ================= KÄYTTÖLIITTYMÄ =================
+// pikanapit: valitse oma rakennus suoraan paneelista (useampi samaa tyyppiä -> vuorotellen)
+const QUICK = ['tc', 'barracks', 'stable', 'tower'];
+const quickIdx = {};
+function quickSelect(t) {
+  const list = [...V.ents.values()].filter(e => e.o === me && e.t === t && e.done).sort((a, b) => a.id - b.id);
+  if (!list.length) return;
+  const b = list[(quickIdx[t] = ((quickIdx[t] ?? -1) + 1)) % list.length];
+  sel = [b.id]; centerOn((b.tx + BT[b.t].s / 2) * TILE, (b.ty + BT[b.t].s / 2) * TILE); panelSig = ''; updatePanel(); beep('click');
+}
 const ACT_TXT = ['odottaa', 'kävelee', 'kerää', 'rakentaa', 'taistelee', 'vie tavaraa', 'korjaa'];
 function btn(key, html, onClick, cls = '') {
   const b = document.createElement('button'); b.className = 'btn ' + cls; b.dataset.k = key; b.innerHTML = html;
@@ -566,7 +591,7 @@ function updatePanel() {
   const ents = sel.map(id => V.ents.get(id));
   let sig;
   if (placing) sig = 'place:' + placing.t;
-  else if (!ents.length) sig = 'none';
+  else if (!ents.length) sig = 'none:' + QUICK.filter(t => [...V.ents.values()].some(e => e.o === me && e.t === t && e.done)).join(',');
   else if (ents[0].kind === 'b') sig = 'b:' + ents[0].id + ':' + ents[0].done + ':' + (ents[0].o === me);
   else sig = 'u:' + (ents.every(e => e.o === me) ? 'own' : 'other') + ':' + ents.some(e => e.t === 'vil') + ':' + ents.some(e => e.t !== 'vil') + ':' + (ents.length === 1 ? ents[0].id : 'n');
   const rebuild = sig !== panelSig; panelSig = sig;
@@ -590,8 +615,19 @@ function updatePanel() {
     return;
   }
   if (!ents.length) {
-    info.textContent = '👆 Napauta omaa ukkoa tai rakennusta';
-    if (rebuild) box.innerHTML = '';
+    info.textContent = '👆 Napauta omaa ukkoa – tai valitse rakennus tästä:';
+    if (rebuild) {
+      box.innerHTML = '';
+      for (const t of QUICK) {
+        if (![...V.ents.values()].some(e => e.o === me && e.t === t && e.done)) continue;
+        box.append(btn('q_' + t, '<b>' + BT[t].e + '</b><i>' + BT[t].n + '</i><em class="badge"></em>', () => quickSelect(t)));
+      }
+    }
+    for (const t of QUICK) {
+      const b = box.querySelector('[data-k=q_' + t + ']'); if (!b) continue;
+      const q = [...V.ents.values()].filter(e => e.o === me && e.t === t).reduce((n, e) => n + (e.q ? e.q.length : 0), 0);
+      const bd = b.querySelector('.badge'); bd.textContent = q || ''; bd.style.display = q ? 'block' : 'none';
+    }
     return;
   }
   const e0 = ents[0];
@@ -601,7 +637,7 @@ function updatePanel() {
     let txt = d.e + ' ' + d.n + ' (' + owner + ')  ❤️ ' + Math.ceil(e0.hp) + '/' + maxHp(V, e0);
     if (!e0.done) txt = d.e + ' ' + d.n + ' – rakenteilla ' + Math.floor(e0.prog * 100) + '% 🔨 Valitse kyläläinen ja napauta rakennusta';
     else if (e0.q && e0.q.length) txt += '  ⏳ ' + e0.q.map(t => UT[t].e).join('') + ' ' + Math.floor(e0.qp * 100) + '%' + (e0.blocked ? ' 🏠 Tarvitset talon!' : '');
-    else if (team(e0.o) === team(me) && e0.t !== 'camp' && e0.hp < maxHp(V, e0)) txt += ' – 🔧 Rikki! Korjaa: valitse kyläläinen ja napauta rakennusta';
+    else if (team(e0.o) === team(me) && e0.t !== 'camp' && e0.hp < maxHp(V, e0) * 0.75) txt += ' – 🔧 Rikki! Korjaa: valitse kyläläinen ja napauta rakennusta';
     else if (d.info && e0.o === me) txt += ' – ' + d.info;
     info.textContent = txt;
     if (rebuild) {
@@ -661,7 +697,7 @@ function updateHUD() {
   $('#bGift').style.display = V.nP > 1 ? '' : 'none';
   const idle = [...V.ents.values()].filter(e => e.o === me && e.t === 'vil' && e.act === 0).length;
   const bd = $('#idleN'); bd.textContent = idle || ''; bd.style.display = idle ? 'block' : 'none';
-  $('#friend').textContent = V.nP > 1 ? V.pl.map((p, i) => i === me ? '' : PDOT[i] + ' ' + p.name + ' 👥' + p.pop).filter(Boolean).join('  ') : '';
+  $('#friend').textContent = (mode === 'host' && hostCode ? '🔑' + hostCode + '  ' : '') + (V.nP > 1 ? V.pl.map((p, i) => i === me ? '' : PDOT[i] + ' ' + p.name + ' 👥' + p.pop).filter(Boolean).join('  ') : '');
   $('#hint').textContent = computeHint(); $('#hint').style.display = $('#hint').textContent ? '' : 'none';
   // tauko / loppu
   if (V.status !== 'play' && !$('#screen').classList.contains('show')) showEnd();
@@ -727,6 +763,89 @@ $('#bGift').onclick = () => {
   $('#gClose').onclick = hideScreen;
 };
 
+// ================= TALLENNUS JA PALUU PELIIN =================
+// Pelin pyörittäjä (yksinpeli tai isäntä) tallentaa tilanteen muutaman sekunnin välein. Jos sivu sulkeutuu
+// vahingossa, valikossa näkyy "Jatka peliä". Liittyjille jää muistiin koodi, jolla pääsee takaisin.
+const SAVE_KEY = 'ks_save', MAX_AGE = 12 * 3600e3;
+let quitting = false;
+function saveGame() {
+  if (!S || S.status !== 'play' || (mode !== 'solo' && mode !== 'host') || !terrainCv) return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      v: 1, at: Date.now(), mode, code: hostCode, clients: Net.clients.map(c => ({ cid: c.cid, name: c.name, slot: c.slot })),
+      S: { seed: S.seed, nP: S.nP, diff: S.diff, map: S.map, time: S.time, nextId: S.nextId, rt: Array.from(S.rt), ra: Array.from(S.ra),
+        pl: S.pl, wave: S.wave, camps: S.camps, campT: S.campT, gm: S.gm },
+      ents: [...S.ents.values()],
+    }));
+  } catch (e) { console.warn('tallennus epäonnistui', e); }
+}
+function loadSave() {
+  try { const o = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); return o && o.v === 1 && Date.now() - o.at < MAX_AGE ? o : null; } catch (e) { return null; }
+}
+function loadJoin() {
+  try { const j = JSON.parse(localStorage.getItem('ks_join') || 'null'); return j && j.code && Date.now() - j.at < MAX_AGE ? j : null; } catch (e) { return null; }
+}
+function clearSaves() { try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem('ks_join'); } catch (e) {} }
+function restoreGame(o) {
+  const s = o.S, m = genMap(s.seed, s.map);
+  const G = { seed: s.seed, nP: s.nP, diff: s.diff, map: s.map, time: s.time, ents: new Map(), nextId: s.nextId,
+    terr: m.terr, rt: Uint8Array.from(s.rt), ra: Uint16Array.from(s.ra), occ: new Int32Array(N), blk: new Uint8Array(N),
+    pl: s.pl, wave: s.wave, status: 'play', paused: true, rdirty: new Set(), fxOut: [], msgOut: [], camps: s.camps, gm: s.gm, campT: s.campT || 0, chkT: 0 };
+  for (const e of o.ents) {
+    G.ents.set(e.id, e);
+    if (e.kind === 'b') { const d = BT[e.t]; for (let y = e.ty; y < e.ty + d.s; y++) for (let x = e.tx; x < e.tx + d.s; x++) { G.occ[y * MW + x] = e.id; if (!d.walk) G.blk[y * MW + x] = 1; } }
+  }
+  return G;
+}
+function resumeSaved(o) {
+  S = restoreGame(o); V = S; me = 0; mode = o.mode === 'host' ? 'host' : 'solo'; lastT = performance.now();
+  if (mode === 'host') {
+    Net.clients = (o.clients || []).map(c => Object.assign({}, c, { conn: null }));
+    hostCode = o.code || randCode();
+    hostListen(hostCode, {
+      ready: code => { if (code !== hostCode) { hostCode = code; toast('🔑 Uusi pelikoodi: ' + code + ' – kaverit liittyvät tällä koodilla'); } else toast('🔑 Kaverit pääsevät takaisin koodilla ' + code); },
+      err: e => toast('😕 Yhteys palvelimeen ei onnistunut (' + e + ')'),
+    }, { tries: 0 });
+  }
+  startView();
+  setTimeout(() => toast('⏸ Peli jatkuu siitä mihin jäätiin. Paina Jatka, kun kaikki ovat valmiina.'), 1500);
+}
+function resumeHtml() {
+  if (window.ARTIFACT_BUILD) return '';
+  const o = loadSave(), j = loadJoin();
+  let h = '';
+  if (o) h += `<button class="big gold" id="mResume">▶️ Jatka peliä<small>${MAPS[o.S.map] ? MAPS[o.S.map].e + ' ' + MAPS[o.S.map].n : ''} · ${fmt(o.S.time)} · ${o.S.nP > 1 ? o.S.nP + ' pelaajaa' : 'yksinpeli'}</small></button>`;
+  else if (j) h += `<button class="big gold" id="mRejoin">🔌 Palaa peliin ${esc(j.code)}<small>edellinen yhteispeli</small></button>`;
+  return h;
+}
+setInterval(saveGame, 5000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
+window.addEventListener('pagehide', saveGame);
+
+// ---- Takaisin-eleen suoja ----
+// Pelin aikana historiaan lisätään väliaskel. Takaisin-ele kuluttaa sen ja peli kysyy, halutaanko lopettaa.
+let trapArmed = false;
+function inGame() { return !!(V && document.body.classList.contains('ingame') && V.status === 'play'); }
+function armTrap() { if (trapArmed || !inGame() || window.ARTIFACT_BUILD) return; try { history.pushState({ ks: 1 }, ''); trapArmed = true; } catch (e) {} }
+document.addEventListener('pointerdown', armTrap, true);
+window.addEventListener('popstate', () => {
+  if (!trapArmed) return;
+  trapArmed = false;
+  if (inGame()) { saveGame(); showQuit(); }
+});
+window.addEventListener('beforeunload', e => {
+  saveGame();
+  if (!quitting && inGame()) { e.preventDefault(); e.returnValue = ''; }
+});
+function showQuit() {
+  showScreen(`<div class="card"><h2>🚪 Lopetetaanko peli?</h2>
+    <p>${mode === 'client' ? 'Jos lopetat, pääset takaisin valikon <b>🔌 Palaa peliin</b> -napilla.' : 'Peli on tallessa. Jos lopetat, voit jatkaa valikon <b>▶️ Jatka peliä</b> -napilla.'}</p>
+    <button class="big" id="qStay">▶️ Jatka pelaamista</button>
+    <button class="big2" id="qQuit">🚪 Lopeta peli</button></div>`);
+  $('#qStay').onclick = () => { hideScreen(); armTrap(); };
+  $('#qQuit').onclick = () => { saveGame(); quitting = true; location.reload(); };
+}
+
 // ================= RUUDUT =================
 function showScreen(html) { $('#screen').innerHTML = html; $('#screen').classList.add('show'); }
 function hideScreen() { $('#screen').classList.remove('show'); $('#screen').innerHTML = ''; }
@@ -741,6 +860,7 @@ function showMenu() {
     <label class="lbl">Sinun nimesi<input id="nm" maxlength="12" placeholder="esim. Aino" value="${esc(myName)}"></label>
     <div class="opt"><span>Vaikeus</span><div class="chips">${Object.entries(DIFF).map(([k, d]) => `<button data-d="${k}">${d.e} ${d.n}</button>`).join('')}</div></div>
     <div class="opt"><span>Kartta</span><div class="chips">${Object.entries(MAPS).map(([k, d]) => `<button data-m="${k}">${d.e} ${d.n}</button>`).join('')}<button data-m="random">🎲 Arvonta</button></div></div>
+    ${resumeHtml()}
     ${window.ARTIFACT_BUILD ? `<button class="big" id="mSolo">🎮 Pelaa yksin</button>
     <p class="small" style="text-align:center">Yhteispeli (2–4 pelaajaa) toimii pelin omassa nettiosoitteessa, ei tässä esikatselussa.</p>
     <button class="big2" id="mHelp">❓ Ohjeet</button>` : `<button class="big" id="mHost">🏰 Luo uusi peli</button>
@@ -760,6 +880,8 @@ function showMenu() {
   if ($('#mJoin')) $('#mJoin').onclick = () => { saveName(); if (!myName) myName = 'Pelaaja 2'; showJoin(); };
   $('#mSolo').onclick = () => { saveName(); startSolo(); };
   $('#mHelp').onclick = () => showHelp(false);
+  if ($('#mResume')) $('#mResume').onclick = () => { const o = loadSave(); if (o) resumeSaved(o); else showMenu(); };
+  if ($('#mRejoin')) $('#mRejoin').onclick = () => { saveName(); const j = loadJoin(); if (!j) return showMenu(); showJoin(); $('#jc').value = j.code; $('#jGo').click(); };
 }
 let hostReady = false;
 function showHost() {
@@ -802,8 +924,9 @@ function showJoin() {
   };
   $('#jGo').onclick = go;
   $('#jc').addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-  setTimeout(() => $('#jc').focus(), 100);
+  setTimeout(() => { const el = $('#jc'); if (el) el.focus(); }, 100);
 }
+let reconnTries = 0;
 function joinCallbacks() {
   return {
     open: () => { const s = $('#jstat'); if (s) s.textContent = '✅ Yhdistetty! Odotetaan että peli alkaa…'; $('#lag').style.display = 'none'; },
@@ -811,7 +934,12 @@ function joinCallbacks() {
       const t = e === 'notfound' ? '😕 Peliä ei löytynyt. Tarkista koodi.' : e === 'timeout' ? '😕 Yhdistäminen kesti liian kauan. Yritä uudelleen.' : '😕 Yhteysvirhe (' + e + ')';
       const s = $('#jstat'); if (s) { s.textContent = t; const b = $('#jGo'); if (b) b.disabled = false; } else toast(t);
     },
-    closed: () => { if (V) $('#lag').style.display = 'flex'; else { const s = $('#jstat'); if (s) s.textContent = '📴 Yhteys katkesi.'; } },
+    closed: () => {
+      if (!V) { const s = $('#jstat'); if (s) s.textContent = '📴 Yhteys katkesi.'; return; }
+      $('#lag').style.display = 'flex';
+      // yritetään automaattisesti uudelleen muutaman sekunnin välein
+      if (reconnTries < 20 && V.status === 'play') { reconnTries++; setTimeout(() => { if ($('#lag').style.display === 'flex') joinGame(joinCode, joinCallbacks()); }, 4000); }
+    },
   };
 }
 $('#bReconnect').onclick = () => { if (joinCode) { toast('🔌 Yhdistetään uudelleen…'); joinGame(joinCode, joinCallbacks()); } };
@@ -830,11 +958,14 @@ function showHelp(inGame) {
   <p>🏠 Jokainen talo antaa tilaa 5 uudelle ukolle. 💤-nappi näyttää kyläläisen, jolla ei ole töitä.</p>
   <p>👫 <b>Yhteispeli:</b> 1–4 pelaajaa. Yksi luo pelin ja muut liittyvät koodilla. Rosvot hyökkäävät vuorotellen jokaisen kylään.</p>
   <p>🎁 Voit antaa kavereille lahjaksi tavaraa. ⏸ pysäyttää pelin kaikilta.</p>
+  <p>↩️ <b>Jos peli sulkeutuu vahingossa:</b> peli tallentuu itsestään. Avaa peli uudestaan ja paina <b>▶️ Jatka peliä</b>. Kaverit pääsevät takaisin napista <b>🔌 Palaa peliin</b>.</p>
+  <p>🏰 Kun mitään ei ole valittuna, alhaalla on napit omille rakennuksille. Valitun ukon saa pois valinnasta napauttamalla sitä uudestaan.</p>
   <p class="small">Vinkki: jousimiehet 🏹 ovat hyviä rosvoja vastaan, ratsumiehet 🐎 nappaavat rosvojousimiehet.</p>
   <button class="big" id="hClose">${inGame ? 'Takaisin peliin' : '⬅ Takaisin'}</button></div>`);
   $('#hClose').onclick = () => inGame ? hideScreen() : showMenu();
 }
 function showEnd() {
+  clearSaves();
   const won = V.status === 'won';
   showScreen(`<div class="card end"><h1>${won ? '🎉 VOITTO!' : '😢 Voi ei…'}</h1>
   <p>${won ? 'Te tuhositte kaikki rosvoleirit! Olette oikeita kyläsankareita! 🏆' : 'Rosvot valtasivat kylät. Yrittäkää uudelleen – rakentakaa enemmän sotilaita ja torneja!'}</p>

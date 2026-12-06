@@ -342,8 +342,14 @@ function applyCmd(S, o, c) {
     }
     case 'gather': {
       const i = c.i | 0; if (i < 0 || i >= N || !S.rt[i]) return;
+      // jaetaan kerääjät saman tyypin lähimpiin ruutuihin, etteivät kaikki tungeksi samaan kohtaan
+      const type = S.rt[i], ix = i % MW, iy = (i / MW) | 0, near = [];
+      for (let y = Math.max(0, iy - 3); y <= Math.min(MH - 1, iy + 3); y++) for (let x = Math.max(0, ix - 3); x <= Math.min(MW - 1, ix + 3); x++)
+        if (S.rt[y * MW + x] === type) near.push([Math.hypot(x - ix, y - iy), y * MW + x]);
+      near.sort((a, b) => a[0] - b[0]);
+      let k = 0;
       own(S, o, c.ids).forEach(u => {
-        if (u.t === 'vil') { u.ord = { k: 'gather', tile: i, rt: S.rt[i], fails: 0 }; reset(u); }
+        if (u.t === 'vil') { const t = near.length ? near[k++ % Math.min(near.length, 6)][1] : i; u.ord = { k: 'gather', tile: t, rt: type, fails: 0 }; reset(u); }
         else orderMove(S, u, (i % MW + 0.5) * TILE, (((i / MW) | 0) + 0.5) * TILE);
       });
       break;
@@ -695,6 +701,28 @@ function spawnWave(S) {
   msg(S, '⚠️ Rosvoaalto ' + n + ' (' + size + ' rosvoa) lähti kohti: ' + S.pl[tp].name + '!', -1, { snd: 'alert', x: Math.round(center(target)[0]), y: Math.round(center(target)[1]) });
 }
 
+// Jumivahti: jos hahmo yrittää liikkua mutta ei etene sekunnissa, se hakee uuden reitin;
+// kolmannen yrityksen jälkeen se hypähtää lähimpään vapaaseen ruutuun
+function watchStuck(S, u, dt) {
+  const moving = u.act === 1 || u.act === 5;
+  if (!moving) { u.wt = 0; u.wn = 0; return; }
+  if (u.wt === undefined || !u.wt) { u.wt = 1; u.wx = u.x; u.wy = u.y; return; }
+  u.wt += dt;
+  if (u.wt < 2) return;
+  const moved = Math.hypot(u.x - u.wx, u.y - u.wy);
+  u.wt = 1; u.wx = u.x; u.wy = u.y;
+  if (moved > 8) { u.wn = 0; return; }
+  u.wn = (u.wn || 0) + 1;
+  if (u.wn >= 3) {
+    const tx = Math.floor(u.x / TILE), ty = Math.floor(u.y / TILE);
+    const [fx_, fy] = freeTileNear(S, tx, ty, tx, ty);
+    u.x = (fx_ + 0.5) * TILE; u.y = (fy + 0.5) * TILE; u.wn = 0;
+    if (u.ord.k === 'move' && u.path && u.path.length) { const f = u.path[u.path.length - 1]; orderMove(S, u, f[0], f[1]); return; }
+  }
+  if (u.ord.k === 'move' && u.path && u.path.length) { const f = u.path[u.path.length - 1]; orderMove(S, u, f[0], f[1]); }
+  else { u.path = null; u.rp = 0; }
+}
+
 function separate(S) {
   const us = [];
   for (const e of S.ents.values()) if (e.kind === 'u') us.push(e);
@@ -708,6 +736,9 @@ function separate(S) {
       const d = Math.hypot(dx, dy) || 0.01;
       if (d >= R) continue;
       const p = (R - d) * 0.25, nx = dx / d * p, ny = dy / d * p;
+      // liikkuvat hahmot saavat kulkea toistensa läpi; vain paikallaan olevia tönäistään
+      const am = a.path && a.pi < a.path.length, bm = b.path && b.pi < b.path.length;
+      if (am || bm) continue;
       const aw = a.act >= 2 && a.act !== 5, bw = b.act >= 2 && b.act !== 5;
       if (!aw && walkableAt(S, a.x - nx, a.y - ny)) { a.x -= nx; a.y -= ny; }
       if (!bw && walkableAt(S, b.x + nx, b.y + ny)) { b.x += nx; b.y += ny; }
@@ -721,7 +752,7 @@ function step(S, dt) {
   recount(S);
   for (const e of [...S.ents.values()]) {
     if (!S.ents.has(e.id)) continue;
-    if (e.kind === 'u') updUnit(S, e, dt); else updBld(S, e, dt);
+    if (e.kind === 'u') { updUnit(S, e, dt); watchStuck(S, e, dt); } else updBld(S, e, dt);
   }
   separate(S);
   // leirit: vartijat palautuvat
