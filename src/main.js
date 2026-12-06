@@ -338,6 +338,7 @@ function drawFrame() {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * MW + x; const r = V.rt[i]; if (!r || !FOG.exp[i]) continue;
     if (r === 1) ctx.drawImage(SPR.trees[(x * 7 + y * 13) % 4], x * TILE, y * TILE - 10, 32, 42);
+    else if (r === 4) drawFish(ctx, x * TILE, y * TILE, t, x * 7 + y * 13);
     else ctx.drawImage(r === 2 ? SPR.gold : SPR.berry, x * TILE, y * TILE, 32, 32);
   }
   blds.sort((a, b) => a.ty - b.ty);
@@ -397,7 +398,7 @@ function drawMini() {
     if (!FOG.exp[i]) c = [17, 20, 16];
     else {
       const r = V.rt[i], t = V.terr[i];
-      c = r === 1 ? [31, 90, 36] : r === 2 ? [230, 195, 64] : r === 3 ? [150, 70, 160] : t === 1 ? [58, 111, 176] : t === 3 ? [139, 94, 52] : t === 2 ? [168, 138, 90] : V.map === 'winter' ? [225, 232, 240] : [93, 154, 69];
+      c = r === 1 ? [31, 90, 36] : r === 2 ? [230, 195, 64] : r === 3 ? [150, 70, 160] : r === 4 ? [150, 225, 255] : t === 1 ? [58, 111, 176] : t === 3 ? [139, 94, 52] : t === 2 ? [168, 138, 90] : V.map === 'winter' ? [225, 232, 240] : [93, 154, 69];
       if (!FOG.vis[i]) c = c.map(v => v * 0.6);
     }
     d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
@@ -531,7 +532,7 @@ function onTap(sx, sy) {
     if (FOG.exp[i] && V.rt[i] && mine.length) { sendCmd({ c: 'gather', ids, i }); mark((tx + 0.5) * TILE, (ty + 0.5) * TILE, '#ffe14d'); return; }
   }
   if (mine.length) { sendCmd({ c: 'move', ids, x: wx, y: wy }); mark(wx, wy, '#4cd964'); return; }
-  if (inb(tx, ty) && FOG.exp[ty * MW + tx] && V.rt[ty * MW + tx]) { const r = V.rt[ty * MW + tx]; toast(['', '🌲 Puu – valitse kyläläinen ja napauta puuta', '🪙 Kultaa – valitse kyläläinen ja napauta tätä', '🫐 Marjoja – niistä saa ruokaa'][r]); return; }
+  if (inb(tx, ty) && FOG.exp[ty * MW + tx] && V.rt[ty * MW + tx]) { const r = V.rt[ty * MW + tx]; toast(['', '🌲 Puu – valitse kyläläinen ja napauta puuta', '🪙 Kultaa – valitse kyläläinen ja napauta tätä', '🫐 Marjoja – niistä saa ruokaa', '🐟 Kaloja! Valitse kyläläinen ja napauta tätä, niin hän kalastaa rannalta'][r]); return; }
   if (sel.length) { sel = []; panelSig = ''; updatePanel(); }
 }
 function boxSelect() {
@@ -820,7 +821,8 @@ function showHelp(inGame) {
   <p>🎯 <b>Tavoite:</b> Rakentakaa kylät, keräkää tavaraa ja tuhotkaa <b>rosvoleirit</b> ☠️ kartan oikeasta yläkulmasta. Rosvot hyökkäävät välillä – puolustakaa toisianne!</p>
   <p>🖐️ <b>Kartta:</b> vedä sormella = liiku. Kaksi sormea = zoomaa. Pikkukarttaa napauttamalla hyppäät sinne.</p>
   <p>👆 <b>Valitse:</b> napauta omaa ukkoa. <b>Tuplanapautus</b> valitsee kaikki samanlaiset. <b>Pidä sormea paikallaan</b> hetki ja vedä = valitse monta.</p>
-  <p>🌲 <b>Kerää:</b> valitse kyläläinen ja napauta puuta 🌲, marjoja 🫐, kultaa 🪙 tai peltoa 🌾. Kyläläinen vie tavarat kylätaloon tai varastoon.</p>
+  <p>🌲 <b>Kerää:</b> valitse kyläläinen ja napauta puuta 🌲, marjoja 🫐, kultaa 🪙, peltoa 🌾 tai hyppiviä kaloja 🐟 rannassa. Kyläläinen kantaa kerralla 10 ja vie ne kylätaloon tai varastoon.</p>
+  <p>📦 <b>Varasto:</b> jos metsä tai kulta on kaukana kylästä, rakenna varasto sen viereen. Silloin kyläläisten ei tarvitse kävellä joka kerta kylätalolle asti, ja tavaraa kertyy paljon nopeammin.</p>
   <p>🔨 <b>Rakenna:</b> valitse kyläläinen → paina rakennusta alhaalta → napauta paikka kartalta → ✅.</p>
   <p>🔧 <b>Korjaa:</b> jos rosvot rikkovat rakennuksen, valitse kyläläinen ja napauta rakennusta. Korjaaminen maksaa vähän puuta.</p>
   <p>🏰 <b>Kouluta:</b> napauta kylätaloa, kasarmia tai tallia ja paina ukon kuvaa.</p>

@@ -152,7 +152,7 @@ const BT = {
   tc:       { n: 'Kylätalo', e: '🏰', s: 3, hp: 700, pop: 5, drop: 1, train: ['vil'], atk: 6, rng: 6, cd: 1.5, sight: 8 },
   house:    { n: 'Talo', e: '🏠', s: 2, hp: 150, pop: 5, cost: { w: 30 }, bt: 10, sight: 3, info: 'Lisää 5 asukasta' },
   farm:     { n: 'Pelto', e: '🌾', s: 2, hp: 80, cost: { w: 60 }, bt: 8, walk: 1, sight: 2, info: 'Ruokaa loputtomasti' },
-  store:    { n: 'Varasto', e: '📦', s: 2, hp: 200, cost: { w: 80 }, bt: 12, drop: 1, sight: 4, info: 'Tavarat voi tuoda tänne' },
+  store:    { n: 'Varasto', e: '📦', s: 2, hp: 200, cost: { w: 80 }, bt: 12, drop: 1, sight: 4, info: 'Kyläläiset tuovat tavarat tänne. Rakenna kaukana olevan metsän, kullan tai kalapaikan viereen, niin matkat lyhenevät' },
   barracks: { n: 'Kasarmi', e: '⚔️', s: 3, hp: 400, cost: { w: 150 }, bt: 22, train: ['sword', 'archer'], sight: 4, info: 'Kouluttaa sotilaita' },
   stable:   { n: 'Talli', e: '🐴', s: 3, hp: 400, cost: { w: 150, g: 50 }, bt: 22, train: ['knight'], sight: 4, info: 'Kouluttaa ratsumiehiä' },
   tower:    { n: 'Torni', e: '🗼', s: 2, hp: 350, cost: { w: 100, g: 50 }, bt: 20, atk: 6, rng: 6.5, cd: 1.8, sight: 8, info: 'Ampuu rosvoja' },
@@ -175,7 +175,7 @@ const MAPS = {
 const dget = S => DIFF[S.diff] || DIFF.normal;
 const RES_NAME = { w: 'puuta', f: 'ruokaa', g: 'kultaa' };
 const RES_E = { w: '🪵', f: '🍖', g: '🪙' };
-const RT_KEY = [null, 'w', 'g', 'f']; // 1 puu, 2 kulta, 3 marjat
+const RT_KEY = [null, 'w', 'g', 'f', 'f']; // 1 puu, 2 kulta, 3 marjat, 4 kalapaikka
 const BASES = [{ tx: 14, ty: 45 }, { tx: 25, ty: 55 }, { tx: 4, ty: 35 }, { tx: 35, ty: 64 }];
 const CAMPS = [{ tx: 52, ty: 5 }, { tx: 66, ty: 19 }];
 const SPIRAL = [[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1],[2,0],[0,2],[-2,0],[0,-2],[2,1],[1,2],[-2,1],[-1,2],[2,-1],[1,-2],[-2,-1],[-1,-2],[2,2],[-2,2],[2,-2],[-2,-2]];
@@ -253,6 +253,23 @@ function genMap(seed, type) {
   const extra = type === 'meadow' ? [12, 9] : [8, 5];
   for (let i = 0; i < extra[0]; i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 2, 4 + (i % 3), 400); }
   for (let i = 0; i < extra[1]; i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 3, 5, 120); }
+  // kalapaikat: rantavettä, jonka vieressä on maata, josta voi kalastaa
+  const land = i => terr[i] !== 1 && terr[i] !== 3 && rt[i] === 0;
+  const fish = [];
+  for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) {
+    const i = I(x, y);
+    if (terr[i] !== 1 || rt[i]) continue;
+    if (![I(x + 1, y), I(x - 1, y), I(x, y + 1), I(x, y - 1)].some(land)) continue;
+    if (fish.some(([fx, fy]) => Math.abs(fx - x) <= 2 && Math.abs(fy - y) <= 2)) continue;
+    if (R() < (type === 'lakes' ? 0.35 : 0.5)) {
+      fish.push([x, y]); rt[i] = 4; ra[i] = 150;
+      // pieni aukio rannalle, jotta kalastajat pääsevät paikalle metsän läpi
+      for (const [lx, ly] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (!land(I(lx, ly))) continue;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const nx = lx + dx, ny = ly + dy; if (inb(nx, ny) && rt[I(nx, ny)] === 1) { rt[I(nx, ny)] = 0; ra[I(nx, ny)] = 0; } }
+      }
+    }
+  }
   return { terr, rt, ra };
 }
 
@@ -663,7 +680,7 @@ function updUnit(S, u, dt) {
       const cx = (g % MW + 0.5) * TILE, cy = (((g / MW) | 0) + 0.5) * TILE;
       if (Math.max(Math.abs(u.x - cx), Math.abs(u.y - cy)) <= TILE * 1.1) {
         u.path = null; u.act = 2; u.ct = key; u.dir = cx < u.x ? -1 : 1;
-        const rate = (key === 'w' ? 0.9 : key === 'g' ? 0.8 : 1.0) * S.gm;
+        const rate = (key === 'w' ? 0.9 : key === 'g' ? 0.8 : S.rt[g] === 4 ? 0.85 : 1.0) * S.gm;
         u.acc += rate * dt;
         while (u.acc >= 1 && S.ra[g] > 0 && u.ca < 10) { u.acc -= 1; u.ca++; S.ra[g]--; }
         if (S.ra[g] <= 0) { S.rt[g] = 0; S.rdirty.add(g); }
@@ -1107,6 +1124,20 @@ function drawBld(g, b, t, selected) {
   g.restore();
 }
 
+// Kalapaikka: renkaita vedessä ja välillä hyppäävä kala (piirretään muodoilla, ei emojilla)
+function drawFish(g, px, py, t, seed) {
+  const cx = px + 16, cy = py + 18, ph = (t * 0.55 + (seed % 17) / 17) % 1;
+  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1.3;
+  for (let k = 0; k < 2; k++) { const r = ((t * 0.5 + k * 0.5 + seed * 0.13) % 1); g.globalAlpha = 1 - r; g.beginPath(); g.ellipse(cx, cy, 4 + r * 10, 2 + r * 4, 0, 0, Math.PI * 2); g.stroke(); }
+  g.globalAlpha = 1;
+  if (ph < 0.45) { // hyppy
+    const k = ph / 0.45, x = cx - 8 + k * 16, y = cy - Math.sin(k * Math.PI) * 14, a = (k - 0.5) * 1.8;
+    g.save(); g.translate(x, y); g.rotate(a);
+    ell(g, 0, 0, 6, 2.6, '#f2a65a'); poly(g, [-5, 0, -9, -3, -9, 3], '#e07b39'); circ(g, 3.2, -0.6, 0.8, '#222');
+    g.restore();
+    if (k > 0.85) { circ(g, cx + 8, cy, 1.4, 'rgba(255,255,255,.8)'); circ(g, cx + 10, cy - 2, 1, 'rgba(255,255,255,.7)'); }
+  } else { ell(g, cx, cy, 5, 1.6, 'rgba(30,60,100,.35)'); }
+}
 function hpBar(g, x, y, w, frac) {
   g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(x - w / 2 - 1, y - 1, w + 2, 5);
   g.fillStyle = frac > 0.6 ? '#4cd964' : frac > 0.3 ? '#ffcc00' : '#ff3b30';
@@ -1453,6 +1484,7 @@ function drawFrame() {
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * MW + x; const r = V.rt[i]; if (!r || !FOG.exp[i]) continue;
     if (r === 1) ctx.drawImage(SPR.trees[(x * 7 + y * 13) % 4], x * TILE, y * TILE - 10, 32, 42);
+    else if (r === 4) drawFish(ctx, x * TILE, y * TILE, t, x * 7 + y * 13);
     else ctx.drawImage(r === 2 ? SPR.gold : SPR.berry, x * TILE, y * TILE, 32, 32);
   }
   blds.sort((a, b) => a.ty - b.ty);
@@ -1512,7 +1544,7 @@ function drawMini() {
     if (!FOG.exp[i]) c = [17, 20, 16];
     else {
       const r = V.rt[i], t = V.terr[i];
-      c = r === 1 ? [31, 90, 36] : r === 2 ? [230, 195, 64] : r === 3 ? [150, 70, 160] : t === 1 ? [58, 111, 176] : t === 3 ? [139, 94, 52] : t === 2 ? [168, 138, 90] : V.map === 'winter' ? [225, 232, 240] : [93, 154, 69];
+      c = r === 1 ? [31, 90, 36] : r === 2 ? [230, 195, 64] : r === 3 ? [150, 70, 160] : r === 4 ? [150, 225, 255] : t === 1 ? [58, 111, 176] : t === 3 ? [139, 94, 52] : t === 2 ? [168, 138, 90] : V.map === 'winter' ? [225, 232, 240] : [93, 154, 69];
       if (!FOG.vis[i]) c = c.map(v => v * 0.6);
     }
     d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
@@ -1646,7 +1678,7 @@ function onTap(sx, sy) {
     if (FOG.exp[i] && V.rt[i] && mine.length) { sendCmd({ c: 'gather', ids, i }); mark((tx + 0.5) * TILE, (ty + 0.5) * TILE, '#ffe14d'); return; }
   }
   if (mine.length) { sendCmd({ c: 'move', ids, x: wx, y: wy }); mark(wx, wy, '#4cd964'); return; }
-  if (inb(tx, ty) && FOG.exp[ty * MW + tx] && V.rt[ty * MW + tx]) { const r = V.rt[ty * MW + tx]; toast(['', '🌲 Puu – valitse kyläläinen ja napauta puuta', '🪙 Kultaa – valitse kyläläinen ja napauta tätä', '🫐 Marjoja – niistä saa ruokaa'][r]); return; }
+  if (inb(tx, ty) && FOG.exp[ty * MW + tx] && V.rt[ty * MW + tx]) { const r = V.rt[ty * MW + tx]; toast(['', '🌲 Puu – valitse kyläläinen ja napauta puuta', '🪙 Kultaa – valitse kyläläinen ja napauta tätä', '🫐 Marjoja – niistä saa ruokaa', '🐟 Kaloja! Valitse kyläläinen ja napauta tätä, niin hän kalastaa rannalta'][r]); return; }
   if (sel.length) { sel = []; panelSig = ''; updatePanel(); }
 }
 function boxSelect() {
@@ -1935,7 +1967,8 @@ function showHelp(inGame) {
   <p>🎯 <b>Tavoite:</b> Rakentakaa kylät, keräkää tavaraa ja tuhotkaa <b>rosvoleirit</b> ☠️ kartan oikeasta yläkulmasta. Rosvot hyökkäävät välillä – puolustakaa toisianne!</p>
   <p>🖐️ <b>Kartta:</b> vedä sormella = liiku. Kaksi sormea = zoomaa. Pikkukarttaa napauttamalla hyppäät sinne.</p>
   <p>👆 <b>Valitse:</b> napauta omaa ukkoa. <b>Tuplanapautus</b> valitsee kaikki samanlaiset. <b>Pidä sormea paikallaan</b> hetki ja vedä = valitse monta.</p>
-  <p>🌲 <b>Kerää:</b> valitse kyläläinen ja napauta puuta 🌲, marjoja 🫐, kultaa 🪙 tai peltoa 🌾. Kyläläinen vie tavarat kylätaloon tai varastoon.</p>
+  <p>🌲 <b>Kerää:</b> valitse kyläläinen ja napauta puuta 🌲, marjoja 🫐, kultaa 🪙, peltoa 🌾 tai hyppiviä kaloja 🐟 rannassa. Kyläläinen kantaa kerralla 10 ja vie ne kylätaloon tai varastoon.</p>
+  <p>📦 <b>Varasto:</b> jos metsä tai kulta on kaukana kylästä, rakenna varasto sen viereen. Silloin kyläläisten ei tarvitse kävellä joka kerta kylätalolle asti, ja tavaraa kertyy paljon nopeammin.</p>
   <p>🔨 <b>Rakenna:</b> valitse kyläläinen → paina rakennusta alhaalta → napauta paikka kartalta → ✅.</p>
   <p>🔧 <b>Korjaa:</b> jos rosvot rikkovat rakennuksen, valitse kyläläinen ja napauta rakennusta. Korjaaminen maksaa vähän puuta.</p>
   <p>🏰 <b>Kouluta:</b> napauta kylätaloa, kasarmia tai tallia ja paina ukon kuvaa.</p>

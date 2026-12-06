@@ -229,6 +229,20 @@ function drawBld(g, b, t, selected) {
   g.restore();
 }
 
+// Kalapaikka: renkaita vedessä ja välillä hyppäävä kala (piirretään muodoilla, ei emojilla)
+function drawFish(g, px, py, t, seed) {
+  const cx = px + 16, cy = py + 18, ph = (t * 0.55 + (seed % 17) / 17) % 1;
+  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 1.3;
+  for (let k = 0; k < 2; k++) { const r = ((t * 0.5 + k * 0.5 + seed * 0.13) % 1); g.globalAlpha = 1 - r; g.beginPath(); g.ellipse(cx, cy, 4 + r * 10, 2 + r * 4, 0, 0, Math.PI * 2); g.stroke(); }
+  g.globalAlpha = 1;
+  if (ph < 0.45) { // hyppy
+    const k = ph / 0.45, x = cx - 8 + k * 16, y = cy - Math.sin(k * Math.PI) * 14, a = (k - 0.5) * 1.8;
+    g.save(); g.translate(x, y); g.rotate(a);
+    ell(g, 0, 0, 6, 2.6, '#f2a65a'); poly(g, [-5, 0, -9, -3, -9, 3], '#e07b39'); circ(g, 3.2, -0.6, 0.8, '#222');
+    g.restore();
+    if (k > 0.85) { circ(g, cx + 8, cy, 1.4, 'rgba(255,255,255,.8)'); circ(g, cx + 10, cy - 2, 1, 'rgba(255,255,255,.7)'); }
+  } else { ell(g, cx, cy, 5, 1.6, 'rgba(30,60,100,.35)'); }
+}
 function hpBar(g, x, y, w, frac) {
   g.fillStyle = 'rgba(0,0,0,.65)'; g.fillRect(x - w / 2 - 1, y - 1, w + 2, 5);
   g.fillStyle = frac > 0.6 ? '#4cd964' : frac > 0.3 ? '#ffcc00' : '#ff3b30';

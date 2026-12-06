@@ -22,7 +22,7 @@ const BT = {
   tc:       { n: 'Kylätalo', e: '🏰', s: 3, hp: 700, pop: 5, drop: 1, train: ['vil'], atk: 6, rng: 6, cd: 1.5, sight: 8 },
   house:    { n: 'Talo', e: '🏠', s: 2, hp: 150, pop: 5, cost: { w: 30 }, bt: 10, sight: 3, info: 'Lisää 5 asukasta' },
   farm:     { n: 'Pelto', e: '🌾', s: 2, hp: 80, cost: { w: 60 }, bt: 8, walk: 1, sight: 2, info: 'Ruokaa loputtomasti' },
-  store:    { n: 'Varasto', e: '📦', s: 2, hp: 200, cost: { w: 80 }, bt: 12, drop: 1, sight: 4, info: 'Tavarat voi tuoda tänne' },
+  store:    { n: 'Varasto', e: '📦', s: 2, hp: 200, cost: { w: 80 }, bt: 12, drop: 1, sight: 4, info: 'Kyläläiset tuovat tavarat tänne. Rakenna kaukana olevan metsän, kullan tai kalapaikan viereen, niin matkat lyhenevät' },
   barracks: { n: 'Kasarmi', e: '⚔️', s: 3, hp: 400, cost: { w: 150 }, bt: 22, train: ['sword', 'archer'], sight: 4, info: 'Kouluttaa sotilaita' },
   stable:   { n: 'Talli', e: '🐴', s: 3, hp: 400, cost: { w: 150, g: 50 }, bt: 22, train: ['knight'], sight: 4, info: 'Kouluttaa ratsumiehiä' },
   tower:    { n: 'Torni', e: '🗼', s: 2, hp: 350, cost: { w: 100, g: 50 }, bt: 20, atk: 6, rng: 6.5, cd: 1.8, sight: 8, info: 'Ampuu rosvoja' },
@@ -45,7 +45,7 @@ const MAPS = {
 const dget = S => DIFF[S.diff] || DIFF.normal;
 const RES_NAME = { w: 'puuta', f: 'ruokaa', g: 'kultaa' };
 const RES_E = { w: '🪵', f: '🍖', g: '🪙' };
-const RT_KEY = [null, 'w', 'g', 'f']; // 1 puu, 2 kulta, 3 marjat
+const RT_KEY = [null, 'w', 'g', 'f', 'f']; // 1 puu, 2 kulta, 3 marjat, 4 kalapaikka
 const BASES = [{ tx: 14, ty: 45 }, { tx: 25, ty: 55 }, { tx: 4, ty: 35 }, { tx: 35, ty: 64 }];
 const CAMPS = [{ tx: 52, ty: 5 }, { tx: 66, ty: 19 }];
 const SPIRAL = [[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1],[2,0],[0,2],[-2,0],[0,-2],[2,1],[1,2],[-2,1],[-1,2],[2,-1],[1,-2],[-2,-1],[-1,-2],[2,2],[-2,2],[2,-2],[-2,-2]];
@@ -123,6 +123,23 @@ function genMap(seed, type) {
   const extra = type === 'meadow' ? [12, 9] : [8, 5];
   for (let i = 0; i < extra[0]; i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 2, 4 + (i % 3), 400); }
   for (let i = 0; i < extra[1]; i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 3, 5, 120); }
+  // kalapaikat: rantavettä, jonka vieressä on maata, josta voi kalastaa
+  const land = i => terr[i] !== 1 && terr[i] !== 3 && rt[i] === 0;
+  const fish = [];
+  for (let y = 1; y < MH - 1; y++) for (let x = 1; x < MW - 1; x++) {
+    const i = I(x, y);
+    if (terr[i] !== 1 || rt[i]) continue;
+    if (![I(x + 1, y), I(x - 1, y), I(x, y + 1), I(x, y - 1)].some(land)) continue;
+    if (fish.some(([fx, fy]) => Math.abs(fx - x) <= 2 && Math.abs(fy - y) <= 2)) continue;
+    if (R() < (type === 'lakes' ? 0.35 : 0.5)) {
+      fish.push([x, y]); rt[i] = 4; ra[i] = 150;
+      // pieni aukio rannalle, jotta kalastajat pääsevät paikalle metsän läpi
+      for (const [lx, ly] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
+        if (!land(I(lx, ly))) continue;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const nx = lx + dx, ny = ly + dy; if (inb(nx, ny) && rt[I(nx, ny)] === 1) { rt[I(nx, ny)] = 0; ra[I(nx, ny)] = 0; } }
+      }
+    }
+  }
   return { terr, rt, ra };
 }
 
@@ -533,7 +550,7 @@ function updUnit(S, u, dt) {
       const cx = (g % MW + 0.5) * TILE, cy = (((g / MW) | 0) + 0.5) * TILE;
       if (Math.max(Math.abs(u.x - cx), Math.abs(u.y - cy)) <= TILE * 1.1) {
         u.path = null; u.act = 2; u.ct = key; u.dir = cx < u.x ? -1 : 1;
-        const rate = (key === 'w' ? 0.9 : key === 'g' ? 0.8 : 1.0) * S.gm;
+        const rate = (key === 'w' ? 0.9 : key === 'g' ? 0.8 : S.rt[g] === 4 ? 0.85 : 1.0) * S.gm;
         u.acc += rate * dt;
         while (u.acc >= 1 && S.ra[g] > 0 && u.ca < 10) { u.acc -= 1; u.ca++; S.ra[g]--; }
         if (S.ra[g] <= 0) { S.rt[g] = 0; S.rdirty.add(g); }
