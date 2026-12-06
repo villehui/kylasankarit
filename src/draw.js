@@ -1,6 +1,6 @@
 'use strict';
 // ================= PIIRTÄMINEN =================
-const SC = 3; // spritejen tarkkuus
+const SC = 2; // spritejen tarkkuus
 function makeSprite(w, h, fn) {
   const c = document.createElement('canvas'); c.width = w * SC; c.height = h * SC;
   const g = c.getContext('2d'); g.scale(SC, SC); fn(g); return c;
@@ -39,17 +39,27 @@ function buildSprites() {
   });
 }
 
+// Maasto piirretään pieniin paloihin (CH×CH ruutua), koska yksi iso kuva voi olla puhelimen näytönohjaimelle liikaa.
+const CH = 12;
 function buildTerrain(V) {
-  const c = document.createElement('canvas'); c.width = MW * TILE; c.height = MH * TILE;
-  const g = c.getContext('2d'); const R = rng(V.seed ^ 0x5bd1e995);
-  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+  const R = rng(V.seed ^ 0x5bd1e995), chunks = [];
+  for (let cy = 0; cy < MH; cy += CH) for (let cx = 0; cx < MW; cx += CH) {
+    const c = document.createElement('canvas'); c.width = CH * TILE; c.height = CH * TILE;
+    const g = c.getContext('2d'); g.translate(-cx * TILE, -cy * TILE);
+    drawTerrainPart(V, g, R, cx, cy, Math.min(MW, cx + CH), Math.min(MH, cy + CH));
+    chunks.push({ x: cx * TILE, y: cy * TILE, c });
+  }
+  return chunks;
+}
+function drawTerrainPart(V, g, R, X0, Y0, X1, Y1) {
+  for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) {
     const t = V.terr[y * MW + x], px = x * TILE, py = y * TILE;
     if (t === 1) g.fillStyle = `hsl(208,55%,${42 + R() * 4}%)`;
     else if (t === 2) g.fillStyle = `hsl(35,38%,${50 + R() * 5}%)`;
     else g.fillStyle = `hsl(${92 + R() * 14},42%,${38 + R() * 5}%)`;
     g.fillRect(px, py, TILE, TILE);
   }
-  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+  for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) {
     const t = V.terr[y * MW + x], px = x * TILE, py = y * TILE;
     if (t === 0) {
       g.strokeStyle = 'rgba(30,70,20,.35)'; g.lineWidth = 1.2;
@@ -69,7 +79,6 @@ function buildTerrain(V) {
       if (nb(1, 0)) g.fillRect(px + TILE - 4, py, 4, TILE);
     }
   }
-  return c;
 }
 
 function drawUnit(g, e, x, y, t, selected) {

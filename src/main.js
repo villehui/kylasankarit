@@ -209,20 +209,47 @@ function sendCmd(c) {
 }
 
 // ================= NÄKYMÄN ALOITUS =================
+// Käynnistys tehdään vaiheittain. Jokainen vaihe kirjataan muistiin, jotta jumitilanteessa
+// seuraavalla avauskerralla nähdään, mihin kohtaan peli jäi.
+function stage(txt) { try { localStorage.setItem('ks_stage', txt + ' @ ' + new Date().toLocaleTimeString('fi-FI')); } catch (e) {} const el = $('#ldTxt'); if (el) el.textContent = txt; }
+let okFrames = 0;
 function startView() {
-  hideScreen();
-  document.body.classList.add('ingame');
-  buildSprites();
-  terrainCv = buildTerrain(V);
-  FOG.exp.fill(0);
-  for (const c of CAMPS) for (let y = c.ty - 3; y < c.ty + 6; y++) for (let x = c.tx - 3; x < c.tx + 6; x++) if (inb(x, y)) FOG.exp[y * MW + x] = 1;
-  const b = BASES[me];
-  cam.z = Math.max(0.75, Math.min(1.5, Math.min(W, H) / 380));
-  centerOn((b.tx + 1.5) * TILE, (b.ty + 1.5) * TILE);
-  sel = []; placing = null; panelSig = '';
-  computeVis(); updateHUD(); updatePanel();
-  if (!window.ARTIFACT_BUILD) try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
+  showScreen('<div class="card"><h2>⏳ Ladataan peliä…</h2><p class="stat" id="ldTxt">Valmistellaan</p></div>');
+  const steps = [
+    ['1/4 kuvat', () => buildSprites()],
+    ['2/4 kartta', () => { terrainCv = buildTerrain(V); }],
+    ['3/4 näkymä', () => {
+      FOG.exp.fill(0);
+      for (const c of CAMPS) for (let y = c.ty - 3; y < c.ty + 6; y++) for (let x = c.tx - 3; x < c.tx + 6; x++) if (inb(x, y)) FOG.exp[y * MW + x] = 1;
+      const b = BASES[me];
+      cam.z = Math.max(0.75, Math.min(1.5, Math.min(W, H) / 380));
+      centerOn((b.tx + 1.5) * TILE, (b.ty + 1.5) * TILE);
+      sel = []; placing = null; panelSig = '';
+    }],
+    ['4/4 piirretään', () => { hideScreen(); document.body.classList.add('ingame'); resize(); computeVis(); updateHUD(); updatePanel(); okFrames = 0; }],
+  ];
+  let i = 0;
+  const next = () => {
+    if (i >= steps.length) return;
+    const [name, fn] = steps[i++];
+    stage(name);
+    try { fn(); } catch (e) { showError(e); return; }
+    setTimeout(next, 30);
+  };
+  setTimeout(next, 30);
 }
+function showError(e) {
+  const t = (e && (e.stack || e.message)) || String(e);
+  try { localStorage.setItem('ks_err', String(t).slice(0, 500)); } catch (er) {}
+  if ($('#errbox')) return;
+  const d = document.createElement('div'); d.id = 'errbox';
+  d.innerHTML = '<b>😕 Pelissä tapahtui virhe</b><pre></pre><button class="big2">Sulje</button>';
+  d.querySelector('pre').textContent = String(t).slice(0, 600);
+  d.querySelector('button').onclick = () => d.remove();
+  document.body.append(d);
+}
+window.addEventListener('error', ev => showError(ev.error || ev.message));
+window.addEventListener('unhandledrejection', ev => showError(ev.reason));
 function startSolo() { mode = 'solo'; me = 0; S = newGame(Math.floor(Math.random() * 1e9), 1, diff, [myName || 'Pelaaja 1']); V = S; lastT = performance.now(); startView(); }
 function startHost() {
   Net.clients = Net.clients.filter(c => c.conn && c.conn.open);
@@ -279,7 +306,11 @@ function zoomAt(sx, sy, nz) {
 let lastVis = 0, lastHud = 0, lastMini = 0;
 function frame() {
   requestAnimationFrame(frame);
-  if (!V || !terrainCv) return;
+  if (!V || !terrainCv || !document.body.classList.contains('ingame')) return;
+  try { drawFrame(); } catch (e) { showError(e); return; }
+  if (okFrames < 5 && ++okFrames === 5) { try { localStorage.removeItem('ks_stage'); } catch (e) {} }
+}
+function drawFrame() {
   const now = performance.now(), t = now / 1000;
   if (now - lastVis > 250) { lastVis = now; computeVis(); }
   if (now - lastHud > 250) { lastHud = now; updateHUD(); updatePanel(); }
@@ -287,7 +318,10 @@ function frame() {
   const z = cam.z;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#0b0f0a'; ctx.fillRect(0, 0, W, H);
   ctx.setTransform(dpr * z, 0, 0, dpr * z, -cam.x * dpr * z, -cam.y * dpr * z);
-  ctx.drawImage(terrainCv, 0, 0);
+  for (const ch of terrainCv) {
+    if (ch.x + CH * TILE < cam.x || ch.x > cam.x + W / z || ch.y + CH * TILE < cam.y || ch.y > cam.y + H / z) continue;
+    ctx.drawImage(ch.c, ch.x, ch.y);
+  }
   const x0 = Math.max(0, Math.floor(cam.x / TILE) - 1), x1 = Math.min(MW - 1, Math.ceil((cam.x + W / z) / TILE) + 1);
   const y0 = Math.max(0, Math.floor(cam.y / TILE) - 1), y1 = Math.min(MH - 1, Math.ceil((cam.y + H / z) / TILE) + 2);
   const inView = b => { const s = BT[b.t].s; return b.tx + s >= x0 && b.tx <= x1 && b.ty + s >= y0 && b.ty <= y1; };
@@ -690,6 +724,8 @@ function showScreen(html) { $('#screen').innerHTML = html; $('#screen').classLis
 function hideScreen() { $('#screen').classList.remove('show'); $('#screen').innerHTML = ''; }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+let lastStage = '', lastErr = '';
+try { lastStage = localStorage.getItem('ks_stage') || ''; lastErr = localStorage.getItem('ks_err') || ''; localStorage.removeItem('ks_stage'); localStorage.removeItem('ks_err'); } catch (e) {}
 function showMenu() {
   showScreen(`<div class="card">
     <h1>🏰 Kyläsankarit</h1>
@@ -701,6 +737,7 @@ function showMenu() {
     <button class="big2" id="mHelp">❓ Ohjeet</button>` : `<button class="big" id="mHost">🏰 Luo uusi peli</button>
     <button class="big blue" id="mJoin">🔑 Liity kaverin peliin</button>
     <div class="row"><button class="big2" id="mSolo">🎮 Pelaa yksin</button><button class="big2" id="mHelp">❓ Ohjeet</button></div>`}
+    ${lastStage ? `<p class="warn">⚠️ Edellinen käynnistys jäi kesken kohdassa: <b>${esc(lastStage)}</b>${lastErr ? '<br><small>' + esc(lastErr.slice(0, 160)) + '</small>' : ''}</p>` : ''}
     <p class="disc">Harrastusprojekti: omaan käyttöön tehty testipeli. Peliä ei myydä eikä sillä ole kaupallista tarkoitusta.</p>
   </div>`);
   const setD = d => { diff = d; try { localStorage.setItem('ks_diff', d); } catch (e) {} document.querySelectorAll('[data-d]').forEach(b => b.classList.toggle('on', b.dataset.d === d)); };

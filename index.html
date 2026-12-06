@@ -81,6 +81,9 @@ body.ingame #screen{background:#000b}
 .code{font-size:64px;font-weight:900;text-align:center;letter-spacing:14px;font-family:ui-monospace,monospace;color:#2f6fd6;background:#fffdf5;border-radius:16px;border:3px dashed #8a6d3b;margin:8px 0;padding:4px 0 4px 14px}
 .stat{text-align:center;font-weight:700;min-height:22px}
 .help p{font-size:14.5px}
+.warn{background:#ffe3d6;border:2px solid #e8875f;border-radius:12px;padding:8px 10px;font-size:13px!important}
+#errbox{position:fixed;left:10px;right:10px;bottom:10px;z-index:20;background:#fff3f0;color:#5a1a10;border:3px solid #c0392b;border-radius:14px;padding:10px;font-size:13px}
+#errbox pre{white-space:pre-wrap;max-height:30vh;overflow:auto;font-size:11px;user-select:text}
 .disc{font-size:11.5px!important;color:#7a6440;text-align:center;margin:10px 0 0!important;line-height:1.3}
 .plist{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:8px 0;font-weight:700}
 .plist div{background:#fffdf5;border:2px solid #8a6d3b;border-radius:10px;padding:4px 10px}
@@ -830,7 +833,7 @@ if (false) module.exports = { newGame, step, applyCmd, makeSnap, genMap, TYPES, 
 
 'use strict';
 // ================= PIIRTÄMINEN =================
-const SC = 3; // spritejen tarkkuus
+const SC = 2; // spritejen tarkkuus
 function makeSprite(w, h, fn) {
   const c = document.createElement('canvas'); c.width = w * SC; c.height = h * SC;
   const g = c.getContext('2d'); g.scale(SC, SC); fn(g); return c;
@@ -869,17 +872,27 @@ function buildSprites() {
   });
 }
 
+// Maasto piirretään pieniin paloihin (CH×CH ruutua), koska yksi iso kuva voi olla puhelimen näytönohjaimelle liikaa.
+const CH = 12;
 function buildTerrain(V) {
-  const c = document.createElement('canvas'); c.width = MW * TILE; c.height = MH * TILE;
-  const g = c.getContext('2d'); const R = rng(V.seed ^ 0x5bd1e995);
-  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+  const R = rng(V.seed ^ 0x5bd1e995), chunks = [];
+  for (let cy = 0; cy < MH; cy += CH) for (let cx = 0; cx < MW; cx += CH) {
+    const c = document.createElement('canvas'); c.width = CH * TILE; c.height = CH * TILE;
+    const g = c.getContext('2d'); g.translate(-cx * TILE, -cy * TILE);
+    drawTerrainPart(V, g, R, cx, cy, Math.min(MW, cx + CH), Math.min(MH, cy + CH));
+    chunks.push({ x: cx * TILE, y: cy * TILE, c });
+  }
+  return chunks;
+}
+function drawTerrainPart(V, g, R, X0, Y0, X1, Y1) {
+  for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) {
     const t = V.terr[y * MW + x], px = x * TILE, py = y * TILE;
     if (t === 1) g.fillStyle = `hsl(208,55%,${42 + R() * 4}%)`;
     else if (t === 2) g.fillStyle = `hsl(35,38%,${50 + R() * 5}%)`;
     else g.fillStyle = `hsl(${92 + R() * 14},42%,${38 + R() * 5}%)`;
     g.fillRect(px, py, TILE, TILE);
   }
-  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+  for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) {
     const t = V.terr[y * MW + x], px = x * TILE, py = y * TILE;
     if (t === 0) {
       g.strokeStyle = 'rgba(30,70,20,.35)'; g.lineWidth = 1.2;
@@ -899,7 +912,6 @@ function buildTerrain(V) {
       if (nb(1, 0)) g.fillRect(px + TILE - 4, py, 4, TILE);
     }
   }
-  return c;
 }
 
 function drawUnit(g, e, x, y, t, selected) {
@@ -1253,20 +1265,47 @@ function sendCmd(c) {
 }
 
 // ================= NÄKYMÄN ALOITUS =================
+// Käynnistys tehdään vaiheittain. Jokainen vaihe kirjataan muistiin, jotta jumitilanteessa
+// seuraavalla avauskerralla nähdään, mihin kohtaan peli jäi.
+function stage(txt) { try { localStorage.setItem('ks_stage', txt + ' @ ' + new Date().toLocaleTimeString('fi-FI')); } catch (e) {} const el = $('#ldTxt'); if (el) el.textContent = txt; }
+let okFrames = 0;
 function startView() {
-  hideScreen();
-  document.body.classList.add('ingame');
-  buildSprites();
-  terrainCv = buildTerrain(V);
-  FOG.exp.fill(0);
-  for (const c of CAMPS) for (let y = c.ty - 3; y < c.ty + 6; y++) for (let x = c.tx - 3; x < c.tx + 6; x++) if (inb(x, y)) FOG.exp[y * MW + x] = 1;
-  const b = BASES[me];
-  cam.z = Math.max(0.75, Math.min(1.5, Math.min(W, H) / 380));
-  centerOn((b.tx + 1.5) * TILE, (b.ty + 1.5) * TILE);
-  sel = []; placing = null; panelSig = '';
-  computeVis(); updateHUD(); updatePanel();
-  if (!window.ARTIFACT_BUILD) try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch (e) {}
+  showScreen('<div class="card"><h2>⏳ Ladataan peliä…</h2><p class="stat" id="ldTxt">Valmistellaan</p></div>');
+  const steps = [
+    ['1/4 kuvat', () => buildSprites()],
+    ['2/4 kartta', () => { terrainCv = buildTerrain(V); }],
+    ['3/4 näkymä', () => {
+      FOG.exp.fill(0);
+      for (const c of CAMPS) for (let y = c.ty - 3; y < c.ty + 6; y++) for (let x = c.tx - 3; x < c.tx + 6; x++) if (inb(x, y)) FOG.exp[y * MW + x] = 1;
+      const b = BASES[me];
+      cam.z = Math.max(0.75, Math.min(1.5, Math.min(W, H) / 380));
+      centerOn((b.tx + 1.5) * TILE, (b.ty + 1.5) * TILE);
+      sel = []; placing = null; panelSig = '';
+    }],
+    ['4/4 piirretään', () => { hideScreen(); document.body.classList.add('ingame'); resize(); computeVis(); updateHUD(); updatePanel(); okFrames = 0; }],
+  ];
+  let i = 0;
+  const next = () => {
+    if (i >= steps.length) return;
+    const [name, fn] = steps[i++];
+    stage(name);
+    try { fn(); } catch (e) { showError(e); return; }
+    setTimeout(next, 30);
+  };
+  setTimeout(next, 30);
 }
+function showError(e) {
+  const t = (e && (e.stack || e.message)) || String(e);
+  try { localStorage.setItem('ks_err', String(t).slice(0, 500)); } catch (er) {}
+  if ($('#errbox')) return;
+  const d = document.createElement('div'); d.id = 'errbox';
+  d.innerHTML = '<b>😕 Pelissä tapahtui virhe</b><pre></pre><button class="big2">Sulje</button>';
+  d.querySelector('pre').textContent = String(t).slice(0, 600);
+  d.querySelector('button').onclick = () => d.remove();
+  document.body.append(d);
+}
+window.addEventListener('error', ev => showError(ev.error || ev.message));
+window.addEventListener('unhandledrejection', ev => showError(ev.reason));
 function startSolo() { mode = 'solo'; me = 0; S = newGame(Math.floor(Math.random() * 1e9), 1, diff, [myName || 'Pelaaja 1']); V = S; lastT = performance.now(); startView(); }
 function startHost() {
   Net.clients = Net.clients.filter(c => c.conn && c.conn.open);
@@ -1323,7 +1362,11 @@ function zoomAt(sx, sy, nz) {
 let lastVis = 0, lastHud = 0, lastMini = 0;
 function frame() {
   requestAnimationFrame(frame);
-  if (!V || !terrainCv) return;
+  if (!V || !terrainCv || !document.body.classList.contains('ingame')) return;
+  try { drawFrame(); } catch (e) { showError(e); return; }
+  if (okFrames < 5 && ++okFrames === 5) { try { localStorage.removeItem('ks_stage'); } catch (e) {} }
+}
+function drawFrame() {
   const now = performance.now(), t = now / 1000;
   if (now - lastVis > 250) { lastVis = now; computeVis(); }
   if (now - lastHud > 250) { lastHud = now; updateHUD(); updatePanel(); }
@@ -1331,7 +1374,10 @@ function frame() {
   const z = cam.z;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#0b0f0a'; ctx.fillRect(0, 0, W, H);
   ctx.setTransform(dpr * z, 0, 0, dpr * z, -cam.x * dpr * z, -cam.y * dpr * z);
-  ctx.drawImage(terrainCv, 0, 0);
+  for (const ch of terrainCv) {
+    if (ch.x + CH * TILE < cam.x || ch.x > cam.x + W / z || ch.y + CH * TILE < cam.y || ch.y > cam.y + H / z) continue;
+    ctx.drawImage(ch.c, ch.x, ch.y);
+  }
   const x0 = Math.max(0, Math.floor(cam.x / TILE) - 1), x1 = Math.min(MW - 1, Math.ceil((cam.x + W / z) / TILE) + 1);
   const y0 = Math.max(0, Math.floor(cam.y / TILE) - 1), y1 = Math.min(MH - 1, Math.ceil((cam.y + H / z) / TILE) + 2);
   const inView = b => { const s = BT[b.t].s; return b.tx + s >= x0 && b.tx <= x1 && b.ty + s >= y0 && b.ty <= y1; };
@@ -1734,6 +1780,8 @@ function showScreen(html) { $('#screen').innerHTML = html; $('#screen').classLis
 function hideScreen() { $('#screen').classList.remove('show'); $('#screen').innerHTML = ''; }
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+let lastStage = '', lastErr = '';
+try { lastStage = localStorage.getItem('ks_stage') || ''; lastErr = localStorage.getItem('ks_err') || ''; localStorage.removeItem('ks_stage'); localStorage.removeItem('ks_err'); } catch (e) {}
 function showMenu() {
   showScreen(`<div class="card">
     <h1>🏰 Kyläsankarit</h1>
@@ -1745,6 +1793,7 @@ function showMenu() {
     <button class="big2" id="mHelp">❓ Ohjeet</button>` : `<button class="big" id="mHost">🏰 Luo uusi peli</button>
     <button class="big blue" id="mJoin">🔑 Liity kaverin peliin</button>
     <div class="row"><button class="big2" id="mSolo">🎮 Pelaa yksin</button><button class="big2" id="mHelp">❓ Ohjeet</button></div>`}
+    ${lastStage ? `<p class="warn">⚠️ Edellinen käynnistys jäi kesken kohdassa: <b>${esc(lastStage)}</b>${lastErr ? '<br><small>' + esc(lastErr.slice(0, 160)) + '</small>' : ''}</p>` : ''}
     <p class="disc">Harrastusprojekti: omaan käyttöön tehty testipeli. Peliä ei myydä eikä sillä ole kaupallista tarkoitusta.</p>
   </div>`);
   const setD = d => { diff = d; try { localStorage.setItem('ks_diff', d); } catch (e) {} document.querySelectorAll('[data-d]').forEach(b => b.classList.toggle('on', b.dataset.d === d)); };
