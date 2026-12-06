@@ -37,7 +37,12 @@ Family Linkissä sivun voi tarvittaessa merkitä aina sallituksi samalla tavalla
 
 - Puhelimet yhdistetään toisiinsa suoraan (WebRTC). Toisensa ne löytävät PeerJS:n ilmaisen välityspalvelimen kautta. Jos yhdistäminen joskus takkuaa, syy on yleensä siellä: kokeile hetken päästä uudelleen.
 - Peli toimii parhaiten, kun kaikki ovat samassa kotiverkossa.
-- Vaikeustaso valitaan aloitusvalikosta. Helpossa ensimmäinen rosvohyökkäys tulee 6 minuutin kohdalla, normaalissa 4 minuutin kohdalla.
+- **Vaikeustasot** valitaan aloitusvalikosta:
+  - 😊 **Helppo:** ensimmäinen rosvohyökkäys 6 minuutin kohdalla, sitten 3 minuutin välein. Keräys ja koulutus ovat nopeampia.
+  - 😎 **Normaali:** ensimmäinen hyökkäys 4 minuutin kohdalla, sitten 2,5 minuutin välein.
+  - 🔥 **Vaikea:** ensimmäinen hyökkäys 3 minuutin kohdalla, sitten 2 minuutin välein. Aallot ovat isompia, rosvojousimiehet ja -ratsastajat tulevat aikaisemmin, leirit kestävät enemmän ja aloitustavaraa on vähemmän.
+- **Kartat:** 🌲 Metsämaa (paljon metsää), 🏞️ Järvimaa (järviä ja siltoja), 🌼 Niittymaa (avara, enemmän kultaa ja marjoja) ja ❄️ Talvimaa (luminen metsä). 🎲 Arvonta valitsee kartan sattumanvaraisesti. Jokainen peli arpoo kartan yksityiskohdat uudestaan.
+- **Korjaaminen:** rosvojen rikkoman rakennuksen voi korjata valitsemalla kyläläisen ja napauttamalla rakennusta. Yksi puu korjaa 10 kestopistettä.
 
 ## Tiedostot
 

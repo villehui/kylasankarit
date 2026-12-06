@@ -11,7 +11,7 @@ function poly(g, pts, col, stroke) { g.beginPath(); g.moveTo(pts[0], pts[1]); fo
 function rr(g, x, y, w, h, r, col) { g.fillStyle = col; g.beginPath(); g.roundRect ? g.roundRect(x, y, w, h, r) : g.rect(x, y, w, h); g.fill(); }
 
 const SPR = {};
-function buildSprites() {
+function buildSprites(winter) {
   const tree = (pine, hue) => makeSprite(32, 42, g => {
     ell(g, 16, 38, 10, 3.5, 'rgba(0,0,0,.28)');
     g.fillStyle = '#6b4423'; g.fillRect(14, 26, 4, 12);
@@ -19,13 +19,18 @@ function buildSprites() {
       poly(g, [16, 2, 5, 18, 27, 18], `hsl(${hue},45%,24%)`);
       poly(g, [16, 9, 3, 28, 29, 28], `hsl(${hue},45%,27%)`);
       poly(g, [16, 6, 10, 16, 18, 14], `hsl(${hue},45%,38%)`);
+      if (winter) { poly(g, [16, 2, 10, 11, 22, 11], '#f4f8fb'); poly(g, [8, 22, 16, 13, 24, 22, 16, 19], '#e8f0f6'); }
+    } else if (winter) { // paljas lumipuu
+      g.strokeStyle = '#5b4030'; g.lineWidth = 2; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(16, 30); g.lineTo(16, 8); g.moveTo(16, 20); g.lineTo(8, 12); g.moveTo(16, 16); g.lineTo(24, 9); g.moveTo(16, 25); g.lineTo(23, 19); g.stroke();
+      circ(g, 9, 11, 2.5, '#f4f8fb'); circ(g, 24, 8.5, 2.5, '#f4f8fb'); circ(g, 16, 7, 2.6, '#f4f8fb');
     } else {
       circ(g, 10, 22, 8, `hsl(${hue},48%,26%)`); circ(g, 22, 22, 8, `hsl(${hue},48%,26%)`);
       circ(g, 16, 14, 11, `hsl(${hue},48%,30%)`);
       circ(g, 12, 11, 5, `hsl(${hue},50%,40%)`); circ(g, 20, 19, 3.5, `hsl(${hue},50%,36%)`);
     }
   });
-  SPR.trees = [tree(0, 110), tree(1, 130), tree(0, 95), tree(1, 115)];
+  SPR.trees = winter ? [tree(1, 150), tree(1, 140), tree(0, 0), tree(1, 160)] : [tree(0, 110), tree(1, 130), tree(0, 95), tree(1, 115)];
   SPR.gold = makeSprite(32, 32, g => {
     ell(g, 16, 26, 13, 4, 'rgba(0,0,0,.3)');
     circ(g, 11, 19, 8, '#7d7f86'); circ(g, 21, 18, 9, '#8e9097'); circ(g, 16, 13, 8, '#a2a4ab');
@@ -52,26 +57,33 @@ function buildTerrain(V) {
   return chunks;
 }
 function drawTerrainPart(V, g, R, X0, Y0, X1, Y1) {
+  const win = V.map === 'winter', mead = V.map === 'meadow';
   for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) {
     const t = V.terr[y * MW + x], px = x * TILE, py = y * TILE;
-    if (t === 1) g.fillStyle = `hsl(208,55%,${42 + R() * 4}%)`;
-    else if (t === 2) g.fillStyle = `hsl(35,38%,${50 + R() * 5}%)`;
-    else g.fillStyle = `hsl(${92 + R() * 14},42%,${38 + R() * 5}%)`;
+    if (t === 1 || t === 3) g.fillStyle = win ? `hsl(200,45%,${58 + R() * 5}%)` : `hsl(208,55%,${42 + R() * 4}%)`;
+    else if (t === 2) g.fillStyle = win ? `hsl(210,15%,${78 + R() * 4}%)` : `hsl(35,38%,${50 + R() * 5}%)`;
+    else g.fillStyle = win ? `hsl(205,30%,${90 + R() * 5}%)` : mead ? `hsl(${80 + R() * 14},48%,${45 + R() * 5}%)` : `hsl(${92 + R() * 14},42%,${38 + R() * 5}%)`;
     g.fillRect(px, py, TILE, TILE);
   }
   for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) {
     const t = V.terr[y * MW + x], px = x * TILE, py = y * TILE;
-    if (t === 0) {
+    if (t === 0 && win) {
+      for (let k = 0; k < 2; k++) circ(g, px + R() * 32, py + R() * 32, 1 + R() * 1.5, 'rgba(150,175,200,.35)');
+    } else if (t === 0) {
       g.strokeStyle = 'rgba(30,70,20,.35)'; g.lineWidth = 1.2;
       for (let k = 0; k < 3; k++) { const a = px + R() * 30, b = py + R() * 30; g.beginPath(); g.moveTo(a, b + 4); g.lineTo(a + 1.5, b); g.moveTo(a + 3, b + 4); g.lineTo(a + 3.5, b + 1); g.stroke(); }
-      if (R() < 0.06) { circ(g, px + 6 + R() * 20, py + 6 + R() * 20, 1.8, R() < 0.5 ? '#f7f2c8' : '#f4d03f'); }
+      if (R() < (mead ? 0.35 : 0.06)) { for (let k = 0; k < (mead ? 3 : 1); k++) circ(g, px + 6 + R() * 20, py + 6 + R() * 20, 1.8, ['#f7f2c8', '#f4d03f', '#e88bc4', '#9fc5ff'][Math.floor(R() * (mead ? 4 : 2))]); }
+    } else if (t === 3) { // silta
+      g.fillStyle = '#8b5e34'; g.fillRect(px - 1, py + 3, TILE + 2, TILE - 6);
+      g.strokeStyle = '#5e3c1e'; g.lineWidth = 1.2;
+      for (let k = 0; k < 5; k++) { g.beginPath(); g.moveTo(px + 3 + k * 6.5, py + 3); g.lineTo(px + 3 + k * 6.5, py + TILE - 3); g.stroke(); }
     } else if (t === 2) {
       for (let k = 0; k < 3; k++) circ(g, px + R() * 32, py + R() * 32, 1 + R(), 'rgba(90,70,40,.35)');
     } else if (t === 1) {
       g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1.2;
       const a = px + 4 + R() * 16, b = py + 6 + R() * 20; g.beginPath(); g.moveTo(a, b); g.quadraticCurveTo(a + 4, b - 3, a + 8, b); g.stroke();
-      const sand = 'rgba(225,205,140,.9)';
-      const nb = (dx, dy) => { const nx = x + dx, ny = y + dy; return inb(nx, ny) && V.terr[ny * MW + nx] !== 1; };
+      const sand = win ? 'rgba(245,250,255,.95)' : 'rgba(225,205,140,.9)';
+      const nb = (dx, dy) => { const nx = x + dx, ny = y + dy; return inb(nx, ny) && V.terr[ny * MW + nx] !== 1 && V.terr[ny * MW + nx] !== 3; };
       g.fillStyle = sand;
       if (nb(0, -1)) g.fillRect(px, py, TILE, 4);
       if (nb(0, 1)) g.fillRect(px, py + TILE - 4, TILE, 4);
@@ -86,7 +98,7 @@ function drawUnit(g, e, x, y, t, selected) {
   const bandit = e.o === BAN;
   const mv = e.act === 1 || e.act === 5;
   const bob = mv ? Math.abs(Math.sin(t * 10 + e.id)) * -2 : 0;
-  const sw = (e.act >= 2 && e.act <= 4) ? Math.sin(t * 9 + e.id) : 0;
+  const sw = (e.act >= 2 && e.act !== 5) ? Math.sin(t * 9 + e.id) : 0;
   g.save(); g.translate(x, y);
   if (selected) { g.strokeStyle = '#ffe14d'; g.lineWidth = 2; g.beginPath(); g.ellipse(0, 9, d.horse ? 15 : 11, d.horse ? 6 : 5, 0, 0, Math.PI * 2); g.stroke(); }
   ell(g, 0, 9, d.horse ? 13 : 8, 3.5, 'rgba(0,0,0,.3)');

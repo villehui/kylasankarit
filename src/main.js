@@ -10,8 +10,8 @@ const FOG = { exp: new Uint8Array(N), vis: new Uint8Array(N) };
 let FX = [], MARK = [], terrainCv = null;
 const LOCAL = new URLSearchParams(location.search).has('local');
 const PREFIX = 'kylasankarit-v1-';
-let myName = '', diff = 'easy';
-try { myName = localStorage.getItem('ks_name') || ''; diff = localStorage.getItem('ks_diff') || 'easy'; } catch (e) {}
+let myName = '', diff = 'easy', mapSel = 'forest';
+try { myName = localStorage.getItem('ks_name') || ''; diff = localStorage.getItem('ks_diff') || 'easy'; mapSel = localStorage.getItem('ks_map') || 'forest'; } catch (e) {}
 
 // ================= ÄÄNET =================
 let AC = null;
@@ -125,7 +125,7 @@ function clientClosed(conn) {
   else if (cl.slot) toast('📴 ' + S.pl[cl.slot].name + ' putosi pelistä. Hän voi liittyä uudestaan samalla koodilla.');
 }
 function sendStart(cl) {
-  sendTo(cl.conn, { t: 'start', seed: S.seed, nP: S.nP, diff: S.diff, rt: Array.from(S.rt), code: hostCode, you: cl.slot });
+  sendTo(cl.conn, { t: 'start', seed: S.seed, nP: S.nP, diff: S.diff, map: S.map, rt: Array.from(S.rt), code: hostCode, you: cl.slot });
 }
 function clientData(d) {
   lastSnapRecv = performance.now();
@@ -137,8 +137,8 @@ function clientData(d) {
 function lobbyHtml(names) { return '<div class="plist">' + names.map((n, i) => '<div>' + PDOT[i] + ' ' + esc(n) + (i === 0 ? ' (isäntä)' : '') + '</div>').join('') + '</div>'; }
 
 function makeClientView(st) {
-  const m = genMap(st.seed);
-  return { seed: st.seed, nP: st.nP, diff: st.diff, time: 0, ents: new Map(), terr: m.terr, rt: Uint8Array.from(st.rt), ra: m.ra,
+  const m = genMap(st.seed, st.map);
+  return { seed: st.seed, nP: st.nP, diff: st.diff, map: st.map, time: 0, ents: new Map(), terr: m.terr, rt: Uint8Array.from(st.rt), ra: m.ra,
     occ: new Int32Array(N), blk: new Uint8Array(N), pl: [], wave: { n: 0, next: 0 }, status: 'play', paused: false, snapT: 0 };
 }
 function applySnap(s) {
@@ -216,7 +216,7 @@ let okFrames = 0;
 function startView() {
   showScreen('<div class="card"><h2>⏳ Ladataan peliä…</h2><p class="stat" id="ldTxt">Valmistellaan</p></div>');
   const steps = [
-    ['1/4 kuvat', () => buildSprites()],
+    ['1/4 kuvat', () => buildSprites(V.map === 'winter')],
     ['2/4 kartta', () => { terrainCv = buildTerrain(V); }],
     ['3/4 näkymä', () => {
       FOG.exp.fill(0);
@@ -250,12 +250,13 @@ function showError(e) {
 }
 window.addEventListener('error', ev => showError(ev.error || ev.message));
 window.addEventListener('unhandledrejection', ev => showError(ev.reason));
-function startSolo() { mode = 'solo'; me = 0; S = newGame(Math.floor(Math.random() * 1e9), 1, diff, [myName || 'Pelaaja 1']); V = S; lastT = performance.now(); startView(); }
+function pickMap() { return mapSel === 'random' ? Object.keys(MAPS)[Math.floor(Math.random() * 4)] : mapSel; }
+function startSolo() { mode = 'solo'; me = 0; S = newGame(Math.floor(Math.random() * 1e9), 1, diff, [myName || 'Pelaaja 1'], pickMap()); V = S; lastT = performance.now(); startView(); }
 function startHost() {
   Net.clients = Net.clients.filter(c => c.conn && c.conn.open);
   Net.clients.forEach((c, i) => c.slot = i + 1);
   mode = 'host'; me = 0;
-  S = newGame(Math.floor(Math.random() * 1e9), 1 + Net.clients.length, diff, lobbyList());
+  S = newGame(Math.floor(Math.random() * 1e9), 1 + Net.clients.length, diff, lobbyList(), pickMap());
   V = S; lastT = performance.now();
   for (const c of Net.clients) sendStart(c);
   startView();
@@ -396,7 +397,7 @@ function drawMini() {
     if (!FOG.exp[i]) c = [17, 20, 16];
     else {
       const r = V.rt[i], t = V.terr[i];
-      c = r === 1 ? [31, 90, 36] : r === 2 ? [230, 195, 64] : r === 3 ? [150, 70, 160] : t === 1 ? [58, 111, 176] : t === 2 ? [168, 138, 90] : [93, 154, 69];
+      c = r === 1 ? [31, 90, 36] : r === 2 ? [230, 195, 64] : r === 3 ? [150, 70, 160] : t === 1 ? [58, 111, 176] : t === 3 ? [139, 94, 52] : t === 2 ? [168, 138, 90] : V.map === 'winter' ? [225, 232, 240] : [93, 154, 69];
       if (!FOG.vis[i]) c = c.map(v => v * 0.6);
     }
     d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
@@ -518,7 +519,7 @@ function onTap(sx, sy) {
     }
     if (team(hit.o) === team(me) && mine.length) {
       const vils = mine.filter(u => u.t === 'vil');
-      if (vils.length && (!hit.done || hit.t === 'farm' || (BT[hit.t].drop && vils.some(v => v.ca > 0)))) {
+      if (vils.length && (!hit.done || hit.t === 'farm' || (hit.t !== 'camp' && hit.hp < maxHp(V, hit)) || (BT[hit.t].drop && vils.some(v => v.ca > 0)))) {
         sendCmd({ c: 'help', ids, id: hit.id }); const [cx, cy] = [(hit.tx + BT[hit.t].s / 2) * TILE, (hit.ty + BT[hit.t].s / 2) * TILE]; mark(cx, cy, '#4cd964'); return;
       }
     }
@@ -550,7 +551,7 @@ function placeOk() {
 }
 
 // ================= KÄYTTÖLIITTYMÄ =================
-const ACT_TXT = ['odottaa', 'kävelee', 'kerää', 'rakentaa', 'taistelee', 'vie tavaraa'];
+const ACT_TXT = ['odottaa', 'kävelee', 'kerää', 'rakentaa', 'taistelee', 'vie tavaraa', 'korjaa'];
 function btn(key, html, onClick, cls = '') {
   const b = document.createElement('button'); b.className = 'btn ' + cls; b.dataset.k = key; b.innerHTML = html;
   b.addEventListener('click', ev => { ev.stopPropagation(); onClick(); });
@@ -599,6 +600,7 @@ function updatePanel() {
     let txt = d.e + ' ' + d.n + ' (' + owner + ')  ❤️ ' + Math.ceil(e0.hp) + '/' + maxHp(V, e0);
     if (!e0.done) txt = d.e + ' ' + d.n + ' – rakenteilla ' + Math.floor(e0.prog * 100) + '% 🔨 Valitse kyläläinen ja napauta rakennusta';
     else if (e0.q && e0.q.length) txt += '  ⏳ ' + e0.q.map(t => UT[t].e).join('') + ' ' + Math.floor(e0.qp * 100) + '%' + (e0.blocked ? ' 🏠 Tarvitset talon!' : '');
+    else if (team(e0.o) === team(me) && e0.t !== 'camp' && e0.hp < maxHp(V, e0)) txt += ' – 🔧 Rikki! Korjaa: valitse kyläläinen ja napauta rakennusta';
     else if (d.info && e0.o === me) txt += ' – ' + d.info;
     info.textContent = txt;
     if (rebuild) {
@@ -674,6 +676,7 @@ function computeHint() {
   const until = V.wave.next - V.time, camps = [...V.ents.values()].some(e => e.t === 'camp');
   if (V.time < 100 && idle >= 2) return myUnits().some(u => u.t === 'vil') ? '🌲 Napauta nyt puuta, marjoja 🫐 tai kultaa 🪙' : '👆 Napauta kyläläistä 🧑‍🌾 ja sitten puuta 🌲 tai marjoja 🫐';
   if (camps && until < 25 && until > 0) return '⚠️ Rosvot tulevat pian! Kootkaa sotilaat kylän luo.';
+  if (mine.some(e => e.kind === 'b' && e.done && e.hp < maxHp(V, e) * 0.7) && !mine.some(e => e.act === 6)) return '🔧 Rakennus on rikki – valitse kyläläinen ja napauta rakennusta, niin hän korjaa sen (maksaa vähän puuta)';
   if (P.pop >= P.cap && P.cap < 50 && !mine.some(e => e.t === 'house' && !e.done)) return '🏠 Väki on täynnä – rakenna talo!';
   if (idle >= 1 && V.time > 60) return '💤 ' + idle + ' kyläläinen odottaa töitä – paina 💤-nappia';
   if (!has('barracks') && V.time > 120) return '⚔️ Rakenna kasarmi, niin saat sotilaita!';
@@ -735,7 +738,8 @@ function showMenu() {
     <h1>🏰 Kyläsankarit</h1>
     <p class="sub">Rakentakaa kylät yhdessä ja voittakaa rosvot!</p>
     <label class="lbl">Sinun nimesi<input id="nm" maxlength="12" placeholder="esim. Aino" value="${esc(myName)}"></label>
-    <div class="diff"><span>Vaikeus:</span><button data-d="easy">😊 Helppo</button><button data-d="normal">😎 Normaali</button></div>
+    <div class="opt"><span>Vaikeus</span><div class="chips">${Object.entries(DIFF).map(([k, d]) => `<button data-d="${k}">${d.e} ${d.n}</button>`).join('')}</div></div>
+    <div class="opt"><span>Kartta</span><div class="chips">${Object.entries(MAPS).map(([k, d]) => `<button data-m="${k}">${d.e} ${d.n}</button>`).join('')}<button data-m="random">🎲 Arvonta</button></div></div>
     ${window.ARTIFACT_BUILD ? `<button class="big" id="mSolo">🎮 Pelaa yksin</button>
     <p class="small" style="text-align:center">Yhteispeli (2–4 pelaajaa) toimii pelin omassa nettiosoitteessa, ei tässä esikatselussa.</p>
     <button class="big2" id="mHelp">❓ Ohjeet</button>` : `<button class="big" id="mHost">🏰 Luo uusi peli</button>
@@ -747,6 +751,9 @@ function showMenu() {
   const setD = d => { diff = d; try { localStorage.setItem('ks_diff', d); } catch (e) {} document.querySelectorAll('[data-d]').forEach(b => b.classList.toggle('on', b.dataset.d === d)); };
   setD(diff);
   document.querySelectorAll('[data-d]').forEach(b => b.onclick = () => setD(b.dataset.d));
+  const setM = k => { mapSel = k; try { localStorage.setItem('ks_map', k); } catch (e) {} document.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === k)); };
+  setM(MAPS[mapSel] || mapSel === 'random' ? mapSel : 'forest');
+  document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => setM(b.dataset.m));
   const saveName = () => { myName = ($('#nm').value.trim() || '').slice(0, 12); try { localStorage.setItem('ks_name', myName); } catch (e) {} };
   if ($('#mHost')) $('#mHost').onclick = () => { saveName(); if (!myName) myName = 'Pelaaja 1'; showHost(); };
   if ($('#mJoin')) $('#mJoin').onclick = () => { saveName(); if (!myName) myName = 'Pelaaja 2'; showJoin(); };
@@ -757,6 +764,7 @@ let hostReady = false;
 function showHost() {
   showScreen(`<div class="card"><h2>🏰 Uusi peli</h2>
     <p>Kerro tämä koodi kavereille (1–3 kaveria):</p><div class="code" id="hcode">…</div>
+    <p class="small" style="text-align:center">${DIFF[diff] ? DIFF[diff].e + ' ' + DIFF[diff].n : ''} · ${MAPS[mapSel] ? MAPS[mapSel].e + ' ' + MAPS[mapSel].n : '🎲 Arvottu kartta'}</p>
     <p class="small">Kaverit painavat omalla puhelimellaan <b>🔑 Liity kaverin peliin</b> ja kirjoittavat koodin.</p>
     <p id="hstat" class="stat">⏳ Avataan peliä…</p>
     <div id="hlist"></div>
@@ -814,6 +822,7 @@ function showHelp(inGame) {
   <p>👆 <b>Valitse:</b> napauta omaa ukkoa. <b>Tuplanapautus</b> valitsee kaikki samanlaiset. <b>Pidä sormea paikallaan</b> hetki ja vedä = valitse monta.</p>
   <p>🌲 <b>Kerää:</b> valitse kyläläinen ja napauta puuta 🌲, marjoja 🫐, kultaa 🪙 tai peltoa 🌾. Kyläläinen vie tavarat kylätaloon tai varastoon.</p>
   <p>🔨 <b>Rakenna:</b> valitse kyläläinen → paina rakennusta alhaalta → napauta paikka kartalta → ✅.</p>
+  <p>🔧 <b>Korjaa:</b> jos rosvot rikkovat rakennuksen, valitse kyläläinen ja napauta rakennusta. Korjaaminen maksaa vähän puuta.</p>
   <p>🏰 <b>Kouluta:</b> napauta kylätaloa, kasarmia tai tallia ja paina ukon kuvaa.</p>
   <p>⚔️ <b>Taistele:</b> paina ⚔️-nappia (valitsee kaikki sotilaat) ja napauta rosvoa tai leiriä.</p>
   <p>🏠 Jokainen talo antaa tilaa 5 uudelle ukolle. 💤-nappi näyttää kyläläisen, jolla ei ole töitä.</p>

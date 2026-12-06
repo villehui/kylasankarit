@@ -29,6 +29,20 @@ const BT = {
   camp:     { n: 'Rosvoleiri', e: '🏴', s: 3, hp: 900, atk: 4, rng: 5, cd: 2.5, sight: 6 },
 };
 const BUILD_LIST = ['house', 'farm', 'store', 'barracks', 'stable', 'tower'];
+// Vaikeustasot: aloitustavarat, keräysnopeus, ensimmäinen hyökkäys ja väli (s), leirin vartijat, koulutusnopeus,
+// aallon koko, aallon maksimikoko, mistä aallosta alkaen jousimiehiä / ratsastajia, leirin kestävyys
+const DIFF = {
+  easy:   { n: 'Helppo',   e: '😊', res: [250, 250, 100], gm: 1.25, first: 360, every: 180, guards: 3, train: 1.2, size: n => 1 + n, cap: 12, arch: 3, ride: 6, campHp: 1 },
+  normal: { n: 'Normaali', e: '😎', res: [200, 200, 50],  gm: 1,    first: 240, every: 150, guards: 5, train: 1,   size: n => 2 + Math.floor(n * 1.5), cap: 20, arch: 2, ride: 4, campHp: 1 },
+  hard:   { n: 'Vaikea',   e: '🔥', res: [150, 150, 0],   gm: 0.9,  first: 180, every: 120, guards: 7, train: 1,   size: n => 3 + n * 2, cap: 28, arch: 1, ride: 3, campHp: 1.4 },
+};
+const MAPS = {
+  forest: { n: 'Metsämaa', e: '🌲' },
+  lakes:  { n: 'Järvimaa', e: '🏞️' },
+  meadow: { n: 'Niittymaa', e: '🌼' },
+  winter: { n: 'Talvimaa', e: '❄️' },
+};
+const dget = S => DIFF[S.diff] || DIFF.normal;
 const RES_NAME = { w: 'puuta', f: 'ruokaa', g: 'kultaa' };
 const RES_E = { w: '🪵', f: '🍖', g: '🪙' };
 const RT_KEY = [null, 'w', 'g', 'f']; // 1 puu, 2 kulta, 3 marjat
@@ -47,8 +61,9 @@ function rng(seed) {
 }
 
 // ================= KARTTA =================
-function genMap(seed) {
+function genMap(seed, type) {
   const R = rng(seed);
+  type = MAPS[type] ? type : 'forest';
   const terr = new Uint8Array(N), rt = new Uint8Array(N), ra = new Uint16Array(N);
   const I = (x, y) => y * MW + x;
   function blob(cx, cy, r, fn, dens) {
@@ -63,8 +78,11 @@ function genMap(seed) {
   const keeps = [...BASES.map(b => [b.tx + 1.5, b.ty + 1.5, 6.5]), ...CAMPS.map(c => [c.tx + 1.5, c.ty + 1.5, 4.5])];
   const near = (x, y, m) => keeps.some(k => Math.hypot(x - k[0], y - k[1]) < k[2] + m);
   const pick = m => { for (let t = 0; t < 120; t++) { const x = 3 + R() * (MW - 6), y = 3 + R() * (MH - 6); if (!near(x, y, m)) return [x, y]; } return [32, 32]; };
-  for (let i = 0; i < 5; i++) { const [x, y] = pick(4); blob(x, y, 1.8 + R() * 2.2, (x, y) => terr[I(x, y)] = 1); }
-  for (let i = 0; i < 32; i++) { const [x, y] = pick(2); blob(x, y, 1.5 + R() * 3.5, setTree, 0.85); }
+  const lakes = type === 'lakes' ? [9, 3, 3.5] : type === 'meadow' ? [3, 1.5, 1.5] : [5, 1.8, 2.2];
+  for (let i = 0; i < lakes[0]; i++) { const [x, y] = pick(4); blob(x, y, lakes[1] + R() * lakes[2], (x, y) => terr[I(x, y)] = 1); }
+  const forests = type === 'meadow' ? 14 : type === 'lakes' ? 22 : type === 'winter' ? 38 : 32;
+  for (let i = 0; i < forests; i++) { const [x, y] = pick(2); blob(x, y, 1.5 + R() * 3.5, setTree, 0.85); }
+  if (type === 'meadow') for (let i = 0; i < 40; i++) { const [x, y] = pick(1); setTree(Math.floor(x), Math.floor(y)); }
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
     const e = Math.min(x, y, MW - 1 - x, MH - 1 - y);
     if (e < 2 && R() < (e === 0 ? 0.9 : 0.5)) setTree(x, y);
@@ -80,7 +98,7 @@ function genMap(seed) {
         const tx = Math.floor(x) + dx, ty = Math.floor(y) + dy;
         if (!inb(tx, ty)) continue;
         const i = I(tx, ty); rt[i] = 0; ra[i] = 0;
-        if (terr[i] === 1 && dx === 0 && dy === 0) terr[i] = 2; else if (terr[i] === 1) terr[i] = 0;
+        if (terr[i] === 1 || terr[i] === 3) { if (type === 'lakes') { if (Math.abs(dx) + Math.abs(dy) <= 1) terr[i] = 3; } else terr[i] = dx === 0 && dy === 0 ? 2 : 0; }
       }
     }
   };
@@ -102,22 +120,25 @@ function genMap(seed) {
     cluster(Math.max(1, Math.floor(cx - 6)), Math.floor(cy + 1), 2, 4, 400);
     blob(cx + 1, cy + 6, 2.2, setTree, 0.95);
   }
-  for (let i = 0; i < 8; i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 2, 4 + (i % 3), 400); }
-  for (let i = 0; i < 5; i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 3, 5, 120); }
+  const extra = type === 'meadow' ? [12, 9] : [8, 5];
+  for (let i = 0; i < extra[0]; i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 2, 4 + (i % 3), 400); }
+  for (let i = 0; i < extra[1]; i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 3, 5, 120); }
   return { terr, rt, ra };
 }
 
 // ================= PELIN TILA =================
-function newGame(seed, nP, diff, names) {
-  const m = genMap(seed);
-  const easy = diff === 'easy';
+function newGame(seed, nP, diff, names, map) {
+  if (!DIFF[diff]) diff = 'normal';
+  if (!MAPS[map]) map = 'forest';
+  const m = genMap(seed, map);
+  const D = DIFF[diff];
   const S = {
-    seed, nP, diff, time: 0, ents: new Map(), nextId: 1,
+    seed, nP, diff, map, time: 0, ents: new Map(), nextId: 1,
     terr: m.terr, rt: m.rt, ra: m.ra, occ: new Int32Array(N), blk: new Uint8Array(N),
-    pl: [], wave: { n: 0, next: easy ? 360 : 240 }, status: 'play', paused: false,
-    rdirty: new Set(), fxOut: [], msgOut: [], camps: [], gm: easy ? 1.25 : 1, campT: 0, chkT: 0,
+    pl: [], wave: { n: 0, next: D.first }, status: 'play', paused: false,
+    rdirty: new Set(), fxOut: [], msgOut: [], camps: [], gm: D.gm, campT: 0, chkT: 0,
   };
-  for (let i = 0; i < nP; i++) S.pl.push({ res: easy ? { w: 250, f: 250, g: 100 } : { w: 200, f: 200, g: 50 }, pop: 0, cap: 5, name: names[i] || 'Pelaaja ' + (i + 1), alertT: -99, popT: -99 });
+  for (let i = 0; i < nP; i++) S.pl.push({ res: { w: D.res[0], f: D.res[1], g: D.res[2] }, pop: 0, cap: 5, name: names[i] || 'Pelaaja ' + (i + 1), alertT: -99, popT: -99 });
   for (let i = 0; i < nP; i++) {
     const b = addBld(S, 'tc', i, BASES[i].tx, BASES[i].ty, true);
     for (let k = 0; k < 3; k++) spawnUnit(S, 'vil', i, b);
@@ -132,8 +153,8 @@ function newGame(seed, nP, diff, names) {
   return S;
 }
 
-function maxHp(V, e) { return e.kind === 'u' ? UT[e.t].hp : e.t === 'camp' ? Math.round(BT.camp.hp * (1 + 0.3 * ((V.nP || 1) - 1))) : BT[e.t].hp; }
-function guardMax(S) { return (S.diff === 'easy' ? 3 : 5) + (S.nP - 1); }
+function maxHp(V, e) { return e.kind === 'u' ? UT[e.t].hp : e.t === 'camp' ? Math.round(BT.camp.hp * (DIFF[V.diff] || DIFF.normal).campHp * (1 + 0.3 * ((V.nP || 1) - 1))) : BT[e.t].hp; }
+function guardMax(S) { return dget(S).guards + (S.nP - 1); }
 function addBld(S, t, o, tx, ty, done) {
   const d = BT[t];
   const e = { id: S.nextId++, kind: 'b', t, o, tx, ty, hp: done ? d.hp : Math.max(1, d.hp * 0.1), done: !!done, prog: done ? 1 : 0, q: [], qp: 0, cd: 0, blocked: false };
@@ -283,7 +304,7 @@ function canPlace(S, t, tx, ty) {
   for (let y = ty; y < ty + s; y++) for (let x = tx; x < tx + s; x++) {
     if (!inb(x, y)) return false;
     const i = y * MW + x;
-    if (S.terr[i] === 1 || S.rt[i] !== 0 || S.occ[i] !== 0) return false;
+    if (S.terr[i] === 1 || S.terr[i] === 3 || S.rt[i] !== 0 || S.occ[i] !== 0) return false;
   }
   return true;
 }
@@ -320,6 +341,7 @@ function applyCmd(S, o, c) {
       const [bx, by] = center(b);
       own(S, o, c.ids).forEach(u => {
         if (u.t === 'vil' && !b.done) { u.ord = { k: 'build', id: b.id }; reset(u); }
+        else if (u.t === 'vil' && b.t !== 'camp' && b.hp < maxHp(S, b)) { u.ord = { k: 'repair', id: b.id }; reset(u); }
         else if (u.t === 'vil' && b.t === 'farm') { u.ord = { k: 'farm', id: b.id }; reset(u); }
         else if (u.t === 'vil' && BT[b.t].drop && u.ca > 0) { u.ord = { k: 'drop', ret: null }; reset(u); }
         else orderMove(S, u, bx + (Math.random() - 0.5) * 20, by + BT[b.t].s * TILE / 2 + 16);
@@ -557,6 +579,28 @@ function updUnit(S, u, dt) {
       stepMove(S, u, dt);
       break;
     }
+    case 'repair': {
+      const b = S.ents.get(o.id);
+      if (!b || !b.done) { u.ord = { k: 'idle' }; break; }
+      const mx = maxHp(S, b);
+      if (b.hp >= mx) { b.hp = mx; u.ord = b.t === 'farm' && b.o === u.o && !farmTaken(S, b, u) ? { k: 'farm', id: b.id } : { k: 'idle' }; reset(u); break; }
+      if (distRect(u.x, u.y, b) <= TILE * 0.85) {
+        u.path = null; u.act = 6; const [bx] = center(b); u.dir = bx < u.x ? -1 : 1;
+        const P = S.pl[u.o];
+        const hp = Math.min(mx - b.hp, mx / ((BT[b.t].bt || 40) * 1.2) * dt);
+        const wood = hp / 10; // 1 puu korjaa 10 kestopistettä
+        if (P.res.w < wood) {
+          if (S.time - (P.woodT || -99) > 15) { P.woodT = S.time; msg(S, '🪵 Korjaamiseen tarvitaan puuta', u.o); }
+          u.ord = { k: 'idle' }; break;
+        }
+        P.res.w -= wood; b.hp += hp;
+        break;
+      }
+      u.act = 1;
+      if ((!u.path || u.pi >= u.path.length) && u.rp <= 0) { u.rp = 1; const s2 = BT[b.t].s; pathTo(S, u, b.tx, b.ty, b.tx + s2 - 1, b.ty + s2 - 1, 1, null); }
+      stepMove(S, u, dt);
+      break;
+    }
     case 'build': {
       const b = S.ents.get(o.id);
       if (!b) { u.ord = { k: 'idle' }; break; }
@@ -605,7 +649,7 @@ function updBld(S, b, dt) {
       b.blocked = true;
     } else {
       b.blocked = false;
-      b.qp += dt / UT[b.q[0]].time * (S.diff === 'easy' ? 1.2 : 1);
+      b.qp += dt / UT[b.q[0]].time * dget(S).train;
       if (b.qp >= 1) { b.qp = 0; const ut = b.q.shift(); spawnUnit(S, ut, b.o, b); P.pop++; }
     }
   }
@@ -614,9 +658,8 @@ function updBld(S, b, dt) {
 function spawnWave(S) {
   const camps = S.camps.map(id => S.ents.get(id)).filter(Boolean);
   if (!camps.length) return;
-  const n = ++S.wave.n, easy = S.diff === 'easy';
-  const base = easy ? 1 + n : 2 + Math.floor(n * 1.5);
-  const size = Math.min((easy ? 12 : 20) + 6 * (S.nP - 1), Math.round(base * (1 + 0.15 * (S.nP - 1))));
+  const n = ++S.wave.n, D = dget(S);
+  const size = Math.min(D.cap + 6 * (S.nP - 1), Math.round(D.size(n) * (1 + 0.15 * (S.nP - 1))));
   // vuorotellen jokaisen pelaajan kylään (ohitetaan ne, joilla ei ole rakennuksia)
   let tp = (n - 1) % S.nP;
   for (let k = 0; k < S.nP; k++) { const c = (n - 1 + k) % S.nP; if ([...S.ents.values()].some(e => e.kind === 'b' && e.o === c)) { tp = c; break; } }
@@ -627,8 +670,8 @@ function spawnWave(S) {
   if (!target) return;
   for (let k = 0; k < size; k++) {
     let t = 'bandit';
-    if (n >= (easy ? 3 : 2) && k % 3 === 1) t = 'barcher';
-    if (n >= (easy ? 6 : 4) && k % 4 === 3) t = 'brider';
+    if (n >= D.arch && k % 3 === 1) t = 'barcher';
+    if (n >= D.ride && k % 4 === 3) t = 'brider';
     const u = spawnUnit(S, t, BAN, camp);
     u.ord = { k: 'atk', id: target.id, raid: true };
   }
@@ -648,7 +691,7 @@ function separate(S) {
       const d = Math.hypot(dx, dy) || 0.01;
       if (d >= R) continue;
       const p = (R - d) * 0.25, nx = dx / d * p, ny = dy / d * p;
-      const aw = a.act === 2 || a.act === 3 || a.act === 4, bw = b.act === 2 || b.act === 3 || b.act === 4;
+      const aw = a.act >= 2 && a.act !== 5, bw = b.act >= 2 && b.act !== 5;
       if (!aw && walkableAt(S, a.x - nx, a.y - ny)) { a.x -= nx; a.y -= ny; }
       if (!bw && walkableAt(S, b.x + nx, b.y + ny)) { b.x += nx; b.y += ny; }
     }
@@ -676,7 +719,7 @@ function step(S, dt) {
   }
   if (S.time >= S.wave.next) {
     spawnWave(S);
-    S.wave.next = S.time + (S.diff === 'easy' ? 180 : 150);
+    S.wave.next = S.time + dget(S).every;
   }
   S.chkT += dt;
   if (S.chkT > 1) {
@@ -701,4 +744,4 @@ function makeSnap(S, fxs, ms) {
   return s;
 }
 
-if (typeof module !== 'undefined') module.exports = { newGame, step, applyCmd, makeSnap, genMap, TYPES, UT, BT, TILE, MW, MH, BASES, CAMPS, canPlace };
+if (typeof module !== 'undefined') module.exports = { newGame, step, applyCmd, makeSnap, genMap, TYPES, UT, BT, TILE, MW, MH, BASES, CAMPS, canPlace, maxHp, DIFF, MAPS };
