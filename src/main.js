@@ -148,7 +148,7 @@ function lobbyHtml(names) { return '<div class="plist">' + names.map((n, i) => '
 function makeClientView(st) {
   const m = genMap(st.seed, st.map);
   return { seed: st.seed, nP: st.nP, diff: st.diff, map: st.map, time: 0, ents: new Map(), terr: m.terr, rt: Uint8Array.from(st.rt), ra: m.ra,
-    occ: new Int32Array(N), blk: new Uint8Array(N), pl: [], wave: { n: 0, next: 0 }, status: 'play', paused: false, snapT: 0 };
+    occ: new Int32Array(N), blk: new Uint8Array(N), gate: new Uint8Array(N), wall: new Uint8Array(N), pl: [], wave: { n: 0, next: 0 }, status: 'play', paused: false, snapT: 0 };
 }
 function applySnap(s) {
   const now = performance.now();
@@ -169,8 +169,8 @@ function applySnap(s) {
   }
   for (const id of [...V.ents.keys()]) if (!seen.has(id)) V.ents.delete(id);
   for (const [i, r] of s.r) V.rt[i] = r;
-  V.occ.fill(0); V.blk.fill(0);
-  for (const b of V.ents.values()) if (b.kind === 'b') { const d = BT[b.t]; for (let y = b.ty; y < b.ty + d.s; y++) for (let x = b.tx; x < b.tx + d.s; x++) { V.occ[y * MW + x] = b.id; if (!d.walk) V.blk[y * MW + x] = 1; } }
+  V.occ.fill(0); V.blk.fill(0); V.gate.fill(0); V.wall.fill(0);
+  for (const b of V.ents.values()) if (b.kind === 'b') markBld(V, b, true);
   V.snapT = now;
   handleFx(s.fx || []); handleMsgs(s.m || []);
 }
@@ -371,7 +371,13 @@ function drawFrame() {
     ctx.fillStyle = b.blocked ? '#ff9f43' : '#5ac8fa'; ctx.fillRect(b.tx * TILE + 5, (b.ty + s) * TILE - 11, (s * TILE - 10) * b.qp, 4);
   }
   // rakennuspaikan haamu
-  if (placing) {
+  if (placing && placing.t === 'fence') {
+    for (const [x, y] of fenceTiles()) {
+      const ok = canPlace(V, 'fence', x, y) && FOG.exp[y * MW + x];
+      ctx.fillStyle = ok ? 'rgba(80,220,120,.4)' : 'rgba(255,70,70,.4)'; ctx.fillRect(x * TILE + 2, y * TILE + 2, TILE - 4, TILE - 4);
+    }
+    if (placing.a) { ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 2.5; ctx.strokeRect(placing.a[0] * TILE, placing.a[1] * TILE, TILE, TILE); }
+  } else if (placing) {
     const d = BT[placing.t], ok = placeOk();
     ctx.fillStyle = ok ? 'rgba(80,220,120,.35)' : 'rgba(255,70,70,.4)';
     ctx.fillRect(placing.tx * TILE, placing.ty * TILE, d.s * TILE, d.s * TILE);
@@ -521,6 +527,7 @@ function onTap(sx, sy) {
   const [wx, wy] = s2w(sx, sy);
   const tx = Math.floor(wx / TILE), ty = Math.floor(wy / TILE);
   if (placing) {
+    if (placing.t === 'fence') { if (!placing.a) placing.a = [tx, ty]; else placing.b = [tx, ty]; panelSig = ''; updatePanel(); return; }
     const s = BT[placing.t].s;
     placing.tx = Math.round(wx / TILE - s / 2); placing.ty = Math.round(wy / TILE - s / 2);
     panelSig = ''; updatePanel(); return;
@@ -564,8 +571,24 @@ function boxSelect() {
   panelSig = ''; updatePanel();
 }
 
+// Aita rakennetaan viivana: ensimmäinen napautus = alku, seuraava = loppu
+function fenceTiles() {
+  if (!placing || placing.t !== 'fence' || !placing.a) return [];
+  const [x0, y0] = placing.a, [x1, y1] = placing.b || placing.a, out = [];
+  const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+  for (let k = 0; k <= n && out.length < 20; k++) {
+    const x = Math.round(x0 + (x1 - x0) * (n ? k / n : 0)), y = Math.round(y0 + (y1 - y0) * (n ? k / n : 0));
+    const last = out[out.length - 1];
+    // täytetään vinot askeleet, jotta aidassa ei ole rakoja
+    if (last && last[0] !== x && last[1] !== y) out.push([x, last[1]]);
+    out.push([x, y]);
+  }
+  return out.slice(0, 20).filter(([x, y]) => inb(x, y));
+}
+function fenceOkTiles() { return fenceTiles().filter(([x, y]) => canPlace(V, 'fence', x, y) && FOG.exp[y * MW + x]); }
 function placeOk() {
   if (!placing) return false;
+  if (placing.t === 'fence') return fenceOkTiles().length > 0;
   const s = BT[placing.t].s;
   if (!canPlace(V, placing.t, placing.tx, placing.ty)) return false;
   for (let y = placing.ty; y < placing.ty + s; y++) for (let x = placing.tx; x < placing.tx + s; x++) if (!FOG.exp[y * MW + x]) return false;
@@ -603,7 +626,12 @@ function updatePanel() {
   if (rebuild) requestAnimationFrame(() => document.documentElement.style.setProperty('--ph', $('#panel').offsetHeight + 'px'));
   $('#panel').classList.toggle('empty', sig === 'none');
   if (placing) {
-    const d = BT[placing.t], ok = placeOk(), aff = canAfford(P.res, d.cost);
+    const d = BT[placing.t], ok = placeOk();
+    let aff = canAfford(P.res, d.cost);
+    if (placing.t === 'fence') {
+      const n = fenceOkTiles().length, cost = n * d.cost.w; aff = P.res.w >= d.cost.w;
+      info.textContent = !placing.a ? '🚧 Napauta, mistä aita alkaa' : !placing.b ? '🚧 Napauta nyt, mihin aita päättyy (enintään 20 osaa)' : '🚧 ' + n + ' aidan osaa, maksaa ' + cost + '🪵' + (P.res.w < cost ? ' – puu riittää ' + Math.floor(P.res.w / d.cost.w) + ' osaan' : '') + '. Napauta toista loppua tai paina ✅';
+    } else
     info.textContent = ok ? '📍 Hyvä paikka! Paina ✅ niin ' + d.n.toLowerCase() + ' rakennetaan.' : '📍 Napauta kartalta paikka: ' + d.e + ' ' + d.n + (aff ? '' : ' (ei varaa: ' + costTxt(d.cost) + ')');
     if (rebuild) {
       box.innerHTML = '';
@@ -611,7 +639,8 @@ function updatePanel() {
         if (!placeOk()) { toast('🚫 Siihen ei voi rakentaa. Valitse vihreä paikka.'); return; }
         const vils = myUnits().filter(u => u.t === 'vil');
         if (!vils.length) { toast('Valitse ensin kyläläinen'); placing = null; return; }
-        sendCmd({ c: 'build', t: placing.t, tx: placing.tx, ty: placing.ty, ids: vils.map(u => u.id) });
+        if (placing.t === 'fence') sendCmd({ c: 'fence', tiles: fenceOkTiles(), ids: vils.map(u => u.id) });
+        else sendCmd({ c: 'build', t: placing.t, tx: placing.tx, ty: placing.ty, ids: vils.map(u => u.id) });
         placing = null; panelSig = ''; updatePanel();
       }, 'green'));
       box.append(btn('no', '<b>❌</b><i>Peru</i>', () => { placing = null; panelSig = ''; updatePanel(); }, 'red'));
@@ -675,10 +704,11 @@ function updatePanel() {
   if (rebuild) {
     box.innerHTML = '';
     if (ownSel && ents.some(e => e.t === 'vil')) {
-      for (const bt of BUILD_LIST) box.append(btn('b_' + bt, '<b>' + BT[bt].e + '</b><i>' + BT[bt].n + '</i><small>' + costTxt(BT[bt].cost) + '</small>', () => {
+      for (const bt of BUILD_LIST) box.append(btn('b_' + bt, '<b>' + BT[bt].e + '</b><i>' + BT[bt].n + '</i><small>' + costTxt(BT[bt].cost) + (bt === 'fence' ? '/osa' : '') + '</small>', () => {
         if (!canAfford(V.pl[me].res, BT[bt].cost)) { toast('😕 ' + BT[bt].n + ' maksaa ' + costTxt(BT[bt].cost)); return; }
         const s = BT[bt].s; const [cx, cy] = s2w(W / 2, (H - 110) / 2);
         placing = { t: bt, tx: Math.round(cx / TILE - s / 2), ty: Math.round(cy / TILE - s / 2) };
+        if (bt === 'fence') { placing.tx = placing.ty = -99; toast('🚧 Napauta aidan alku ja sitten loppu'); }
         sel = sel.filter(id => { const e = V.ents.get(id); return e && e.t === 'vil'; });
         panelSig = ''; updatePanel();
       }));
@@ -797,11 +827,11 @@ function clearSaves() { try { localStorage.removeItem(SAVE_KEY); localStorage.re
 function restoreGame(o) {
   const s = o.S, m = genMap(s.seed, s.map);
   const G = { seed: s.seed, nP: s.nP, diff: s.diff, map: s.map, time: s.time, ents: new Map(), nextId: s.nextId,
-    terr: m.terr, rt: Uint8Array.from(s.rt), ra: Uint16Array.from(s.ra), occ: new Int32Array(N), blk: new Uint8Array(N),
+    terr: m.terr, rt: Uint8Array.from(s.rt), ra: Uint16Array.from(s.ra), occ: new Int32Array(N), blk: new Uint8Array(N), gate: new Uint8Array(N), wall: new Uint8Array(N),
     pl: s.pl, wave: s.wave, status: 'play', paused: true, rdirty: new Set(), fxOut: [], msgOut: [], camps: s.camps, gm: s.gm, campT: s.campT || 0, chkT: 0 };
   for (const e of o.ents) {
     G.ents.set(e.id, e);
-    if (e.kind === 'b') { const d = BT[e.t]; for (let y = e.ty; y < e.ty + d.s; y++) for (let x = e.tx; x < e.tx + d.s; x++) { G.occ[y * MW + x] = e.id; if (!d.walk) G.blk[y * MW + x] = 1; } }
+    if (e.kind === 'b') markBld(G, e, true);
   }
   return G;
 }
@@ -961,6 +991,7 @@ function showHelp(inGame) {
   <p>🌲 <b>Kerää:</b> valitse kyläläinen ja napauta puuta 🌲, marjoja 🫐, kultaa 🪙, peltoa 🌾 tai hyppiviä kaloja 🐟 rannassa. Kyläläinen kantaa kerralla 10 ja vie ne kylätaloon tai varastoon.</p>
   <p>📦 <b>Varasto:</b> jos metsä tai kulta on kaukana kylästä, rakenna varasto sen viereen. Silloin kyläläisten ei tarvitse kävellä joka kerta kylätalolle asti, ja tavaraa kertyy paljon nopeammin.</p>
   <p>🔨 <b>Rakenna:</b> valitse kyläläinen → paina rakennusta alhaalta → napauta paikka kartalta → ✅.</p>
+  <p>🚧 <b>Aita ja portti:</b> valitse kyläläinen → Aita → napauta aidan alku ja loppu → ✅. Rosvot joutuvat kiertämään tai rikkomaan aidan. Portista pääsevät vain omat ukot. Aita liittyy torneihin ja muihin rakennuksiin.</p>
   <p>🔧 <b>Korjaa:</b> jos rosvot rikkovat rakennuksen, valitse kyläläinen ja napauta rakennusta. Korjaaminen maksaa vähän puuta.</p>
   <p>🏰 <b>Kouluta:</b> napauta kylätaloa, kasarmia tai tallia ja paina ukon kuvaa.</p>
   <p>⚔️ <b>Taistele:</b> paina ⚔️-nappia (valitsee kaikki sotilaat) ja napauta rosvoa tai leiriä.</p>

@@ -214,7 +214,7 @@ function drawBld(g, b, t, selected) {
   const d = BT[b.t], s = d.s * TILE, x = b.tx * TILE, y = b.ty * TILE;
   const col = PCOL[b.o], dark = PCOL_D[b.o];
   g.save(); g.translate(x, y);
-  if (b.t !== 'farm') ell(g, s / 2 + 7, s - 3, s / 2 + 3, 7, 'rgba(0,0,0,.28)');
+  if (b.t !== 'farm' && !d.wall) ell(g, s / 2 + 7, s - 3, s / 2 + 3, 7, 'rgba(0,0,0,.28)');
   if (!b.done) g.globalAlpha = 0.6;
   switch (b.t) {
     case 'tc': {
@@ -268,6 +268,8 @@ function drawBld(g, b, t, selected) {
       sh(g, [10, 12, 32, -10, 32, 12], col); sh(g, [32, -10, 54, 12, 32, 12], dark);
       g.fillStyle = '#2a2a2a'; g.fillRect(30, 28, 4, 10); sh(g, [27, 60, 27, 50, 32, 46, 37, 50, 37, 60], '#4a3020');
       break;
+    case 'fence': drawFence(g, b); break;
+    case 'gate': drawGate(g, b, col, dark); break;
     case 'camp':
       circ(g, 48, 52, 42, '#5e4e3a'); circ(g, 48, 52, 36, '#6d5b44');
       sh(g, [10, 70, 26, 38, 26, 70], '#8a3428'); sh(g, [26, 38, 42, 70, 26, 70], '#5e1f18');
@@ -280,7 +282,8 @@ function drawBld(g, b, t, selected) {
       break;
   }
   g.globalAlpha = 1;
-  if (!b.done) {
+  if (!b.done && d.s === 1) { rr(g, 3, 24, 26, 6, 3, 'rgba(0,0,0,.6)'); rr(g, 4, 25, 24 * b.prog, 4, 2, '#7bd389'); }
+  else if (!b.done) {
     g.strokeStyle = '#6b4423'; g.lineWidth = 2;
     for (let k = 8; k < s; k += 14) { g.beginPath(); g.moveTo(k, 6); g.lineTo(k, s - 4); g.stroke(); }
     g.beginPath(); g.moveTo(4, s * 0.35); g.lineTo(s - 4, s * 0.35); g.moveTo(4, s * 0.7); g.lineTo(s - 4, s * 0.7); g.stroke();
@@ -289,6 +292,44 @@ function drawBld(g, b, t, selected) {
   }
   if (selected) { g.strokeStyle = '#ffe14d'; g.lineWidth = 2.5; g.setLineDash([6, 4]); g.strokeRect(1, 1, s - 2, s - 2); g.setLineDash([]); }
   g.restore();
+}
+
+// ---- Aita ja portti: liittyvät viereisiin aitoihin, portteihin ja omiin rakennuksiin ----
+function wallLink(b, dx, dy) {
+  const x = b.tx + dx, y = b.ty + dy; if (!inb(x, y)) return 0;
+  const id = V.occ[y * MW + x]; if (!id) return 0;
+  const n = V.ents.get(id); if (!n || n.kind !== 'b' || n.t === 'farm' || team(n.o) !== team(b.o)) return 0;
+  return BT[n.t].wall ? 1 : 2;
+}
+const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+function drawFence(g, b) {
+  const L = DIRS8.filter(([dx, dy]) => wallLink(b, dx, dy) && (!dx || !dy || (!wallLink(b, dx, 0) && !wallLink(b, 0, dy))));
+  const ends = L.length ? L.map(([dx, dy]) => [16 + dx * 16, 16 + dy * 16]) : [[4, 16], [28, 16]];
+  const rail = (yo, w, c) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); for (const [ex, ey] of ends) { g.moveTo(16, 16 + yo); g.lineTo(ex, ey + yo); } g.stroke(); };
+  rail(4, 4, 'rgba(0,0,0,.22)'); // varjo
+  for (const yo of [-8, -2]) { rail(yo, 4.5, '#4e3218'); rail(yo, 2.4, '#b07a44'); }
+  // tolppa
+  g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(16, 14, 5, 7);
+  sh(g, [12.5, 18, 12.5, 2, 16, -1, 19.5, 2, 19.5, 18], lgrad(g, 12, 0, 20, 0, '#b78251', '#6e4523'));
+  g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(13.5, 3, 1.2, 14);
+}
+function drawGate(g, b, col, dark) {
+  const horiz = wallLink(b, -1, 0) || wallLink(b, 1, 0) || !(wallLink(b, 0, -1) || wallLink(b, 0, 1));
+  // portti aukeaa, kun oma ukko on lähellä
+  let open = false; const cx = (b.tx + .5) * TILE, cy = (b.ty + .5) * TILE;
+  for (const e of V.ents.values()) if (e.kind === 'u' && team(e.o) === team(b.o) && Math.abs(e.x - cx) < 30 && Math.abs(e.y - cy) < 30) { open = true; break; }
+  const pillar = (x, y) => { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x + 2, y + 4, 7, 16); sh(g, [x, y + 18, x, y, x + 7, y, x + 7, y + 18], lgrad(g, x, 0, x + 7, 0, '#d0ccc4', '#86817a')); sh(g, [x - 1, y + 1, x - 1, y - 3, x + 8, y - 3, x + 8, y + 1], '#a9a49c', 1); };
+  if (horiz) {
+    pillar(-1, 2); pillar(26, 2);
+    if (open) { sh(g, [6, 18, 6, 6, 9, 4, 9, 16], '#8b5a2b'); sh(g, [26, 18, 26, 6, 23, 4, 23, 16], '#8b5a2b'); }
+    else { sh(g, [6, 18, 6, 5, 26, 5, 26, 18], lgrad(g, 0, 5, 0, 18, '#b07a44', '#7a4e26')); g.fillStyle = 'rgba(60,35,15,.45)'; for (let k = 1; k < 5; k++) g.fillRect(6 + k * 4, 5, 1, 13); g.fillStyle = '#3b2a1a'; g.fillRect(6, 10, 20, 2); }
+    sh(g, [-1, -3, 33, -3, 33, 1, -1, 1], dark, 1); g.fillStyle = col; g.fillRect(12, -3, 8, 8);
+  } else {
+    pillar(12.5, -4); pillar(12.5, 22);
+    if (open) { sh(g, [13, 14, 19, 14, 19, 17, 13, 17], '#8b5a2b'); }
+    else { sh(g, [12, 14, 20, 14, 20, 28, 12, 28], lgrad(g, 12, 0, 20, 0, '#b07a44', '#7a4e26')); g.fillStyle = 'rgba(60,35,15,.45)'; g.fillRect(15.5, 14, 1, 14); }
+    g.fillStyle = col; g.fillRect(13, -6, 6, 5);
+  }
 }
 
 // ---- Tunnelma: pilvien varjot ja linnut piirretään ruudun päälle ----

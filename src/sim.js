@@ -25,10 +25,12 @@ const BT = {
   store:    { n: 'Varasto', e: '📦', s: 2, hp: 200, cost: { w: 80 }, bt: 12, drop: 1, sight: 4, info: 'Kyläläiset tuovat tavarat tänne. Rakenna kaukana olevan metsän, kullan tai kalapaikan viereen, niin matkat lyhenevät' },
   barracks: { n: 'Kasarmi', e: '⚔️', s: 3, hp: 400, cost: { w: 150 }, bt: 22, train: ['sword', 'archer'], sight: 4, info: 'Kouluttaa sotilaita' },
   stable:   { n: 'Talli', e: '🐴', s: 3, hp: 400, cost: { w: 150, g: 50 }, bt: 22, train: ['knight'], sight: 4, info: 'Kouluttaa ratsumiehiä' },
+  fence:    { n: 'Aita', e: '🚧', s: 1, hp: 300, cost: { w: 5 }, bt: 4, sight: 1, wall: 1, info: 'Rosvojen pitää kiertää tai rikkoa aita' },
+  gate:     { n: 'Portti', e: '🚪', s: 1, hp: 450, cost: { w: 40 }, bt: 10, sight: 2, wall: 1, gate: 1, info: 'Omat pääsevät läpi, rosvot eivät' },
   tower:    { n: 'Torni', e: '🗼', s: 2, hp: 350, cost: { w: 100, g: 50 }, bt: 20, atk: 6, rng: 6.5, cd: 1.8, sight: 8, info: 'Ampuu rosvoja' },
   camp:     { n: 'Rosvoleiri', e: '🏴', s: 3, hp: 900, atk: 4, rng: 5, cd: 2.5, sight: 6 },
 };
-const BUILD_LIST = ['house', 'farm', 'store', 'barracks', 'stable', 'tower'];
+const BUILD_LIST = ['house', 'farm', 'store', 'barracks', 'stable', 'tower', 'fence', 'gate'];
 // Vaikeustasot: aloitustavarat, keräysnopeus, ensimmäinen hyökkäys ja väli (s), leirin vartijat, koulutusnopeus,
 // aallon koko, aallon maksimikoko, mistä aallosta alkaen jousimiehiä / ratsastajia, leirin kestävyys
 const DIFF = {
@@ -151,7 +153,7 @@ function newGame(seed, nP, diff, names, map) {
   const D = DIFF[diff];
   const S = {
     seed, nP, diff, map, time: 0, ents: new Map(), nextId: 1,
-    terr: m.terr, rt: m.rt, ra: m.ra, occ: new Int32Array(N), blk: new Uint8Array(N),
+    terr: m.terr, rt: m.rt, ra: m.ra, occ: new Int32Array(N), blk: new Uint8Array(N), gate: new Uint8Array(N), wall: new Uint8Array(N),
     pl: [], wave: { n: 0, next: D.first }, status: 'play', paused: false,
     rdirty: new Set(), fxOut: [], msgOut: [], camps: [], gm: D.gm, campT: 0, chkT: 0,
   };
@@ -175,11 +177,19 @@ function guardMax(S) { return dget(S).guards + (S.nP - 1); }
 function addBld(S, t, o, tx, ty, done) {
   const d = BT[t];
   const e = { id: S.nextId++, kind: 'b', t, o, tx, ty, hp: done ? d.hp : Math.max(1, d.hp * 0.1), done: !!done, prog: done ? 1 : 0, q: [], qp: 0, cd: 0, blocked: false };
-  for (let y = ty; y < ty + d.s; y++) for (let x = tx; x < tx + d.s; x++) {
-    const i = y * MW + x; S.occ[i] = e.id; if (!d.walk) S.blk[i] = 1;
-  }
+  markBld(S, e, true);
   S.ents.set(e.id, e);
   return e;
+}
+// Merkitsee rakennuksen ruudut: occ = kuka on ruudussa, blk = estää kaikkia, gate = estää vain rosvoja,
+// wall = aita tai portti, jonka rosvot voivat murtaa
+function markBld(S, e, on) {
+  const d = BT[e.t];
+  for (let y = e.ty; y < e.ty + d.s; y++) for (let x = e.tx; x < e.tx + d.s; x++) {
+    const i = y * MW + x;
+    if (on) { S.occ[i] = e.id; if (d.gate) S.gate[i] = 1; else if (!d.walk) S.blk[i] = 1; if (d.wall && S.wall) S.wall[i] = 1; }
+    else if (S.occ[i] === e.id) { S.occ[i] = 0; S.blk[i] = 0; if (S.gate) S.gate[i] = 0; if (S.wall) S.wall[i] = 0; }
+  }
 }
 
 function newUnit(S, t, o, x, y) {
@@ -189,7 +199,8 @@ function newUnit(S, t, o, x, y) {
 }
 
 function walkable(S, i) { return S.terr[i] !== 1 && S.rt[i] === 0 && S.blk[i] === 0; }
-function walkableAt(S, x, y) { const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE); return inb(tx, ty) && walkable(S, ty * MW + tx); }
+function walkableFor(S, i, o) { return walkable(S, i) && !(o === BAN && S.gate[i]); }
+function walkableAt(S, x, y, o) { const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE); return inb(tx, ty) && walkableFor(S, ty * MW + tx, o); }
 
 function freeTileNear(S, tx0, ty0, tx1, ty1) {
   for (let r = 1; r < 12; r++) {
@@ -243,7 +254,8 @@ function recount(S) {
 
 // ================= REITINHAKU (A*) =================
 const PF = { g: new Float32Array(N), f: new Float32Array(N), came: new Int32Array(N), st: new Uint32Array(N), cl: new Uint32Array(N), gen: 0 };
-function findPath(S, start, goal, hx, hy, maxN) {
+function findPath(S, start, goal, hx, hy, maxN, o) {
+  const breach = o === BAN; // rosvot voivat kulkea aidan läpi rikkomalla sen (kallis)
   const gen = ++PF.gen, H = [];
   const less = (a, b) => PF.f[a] < PF.f[b];
   const push = i => { H.push(i); let k = H.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (less(H[k], H[p])) { [H[k], H[p]] = [H[p], H[k]]; k = p; } else break; } };
@@ -264,9 +276,14 @@ function findPath(S, start, goal, hx, hy, maxN) {
       const nx = cx + dx, ny = cy + dy;
       if (!inb(nx, ny)) continue;
       const ni = ny * MW + nx;
-      if (PF.cl[ni] === gen || !walkable(S, ni)) continue;
-      if (dx && dy && (!walkable(S, cy * MW + nx) || !walkable(S, ny * MW + cx))) continue;
-      const g = PF.g[cur] + (dx && dy ? 1.414 : 1);
+      if (PF.cl[ni] === gen) continue;
+      let extra = 0;
+      if (!walkableFor(S, ni, o)) {
+        if (!(breach && S.wall[ni] && !(dx && dy))) continue;
+        extra = 9; // aidan murtaminen vie aikaa
+      }
+      if (dx && dy && (!walkableFor(S, cy * MW + nx, o) || !walkableFor(S, ny * MW + cx, o))) continue;
+      const g = PF.g[cur] + (dx && dy ? 1.414 : 1) + extra;
       if (PF.st[ni] !== gen || g < PF.g[ni]) { PF.st[ni] = gen; PF.g[ni] = g; PF.came[ni] = cur; PF.f[ni] = g + h(ni); push(ni); }
     }
   }
@@ -282,7 +299,7 @@ function pathTo(S, u, x0, y0, x1, y1, reach, final) {
   const goal = i => { const x = i % MW, y = (i / MW) | 0; return x >= x0 - reach && x <= x1 + reach && y >= y0 - reach && y <= y1 + reach; };
   u.pi = 0;
   if (goal(st)) { u.path = final ? [final] : []; return true; }
-  const r = findPath(S, st, goal, (x0 + x1) / 2, (y0 + y1) / 2, 3500);
+  const r = findPath(S, st, goal, (x0 + x1) / 2, (y0 + y1) / 2, 3500, u.o);
   u.path = r.path.map(i => [(i % MW + 0.5) * TILE, (((i / MW) | 0) + 0.5) * TILE]);
   if (r.ok && final) u.path.push(final);
   return r.ok;
@@ -290,6 +307,10 @@ function pathTo(S, u, x0, y0, x1, y1, reach, final) {
 
 function stepMove(S, u, dt) {
   if (!u.path || u.pi >= u.path.length) return true;
+  if (u.o === BAN) { // seuraava ruutu on aita tai portti: rikotaan se
+    const p = u.path[u.pi], i = Math.floor(p[1] / TILE) * MW + Math.floor(p[0] / TILE);
+    if (S.wall[i] && S.occ[i] && S.ents.has(S.occ[i])) { u.ord = { k: 'atk', id: S.occ[i], raid: true, breach: true }; reset(u); return false; }
+  }
   let rem = UT[u.t].sp * TILE * dt;
   while (rem > 0 && u.pi < u.path.length) {
     const p = u.path[u.pi], dx = p[0] - u.x, dy = p[1] - u.y, d = Math.hypot(dx, dy);
@@ -304,7 +325,7 @@ function stepToward(S, u, tx, ty, dt) {
   if (d < 1) return;
   const s = Math.min(d, UT[u.t].sp * TILE * dt);
   const nx = u.x + dx / d * s, ny = u.y + dy / d * s;
-  if (walkableAt(S, nx, ny)) { u.x = nx; u.y = ny; }
+  if (walkableAt(S, nx, ny, u.o)) { u.x = nx; u.y = ny; }
   u.dir = dx < 0 ? -1 : 1;
 }
 
@@ -387,6 +408,21 @@ function applyCmd(S, o, c) {
       vils.forEach(u => { u.ord = { k: 'build', id: b.id }; reset(u); });
       break;
     }
+    case 'fence': { // aitarivi: lista ruutuja; rakennetaan niin monta kuin on varaa
+      const vils = own(S, o, c.ids).filter(u => u.t === 'vil');
+      if (!vils.length || !Array.isArray(c.tiles)) return;
+      let made = null, n = 0;
+      for (const tt of c.tiles.slice(0, 20)) {
+        const tx = tt[0] | 0, ty = tt[1] | 0;
+        if (!canPlace(S, 'fence', tx, ty)) continue;
+        if (P.res.w < BT.fence.cost.w) { msg(S, '🪵 Puu loppui: aitaa tehtiin ' + n + ' osaa', o); break; }
+        P.res.w -= BT.fence.cost.w;
+        const b = addBld(S, 'fence', o, tx, ty, false); n++; if (!made) made = b;
+        for (const e of S.ents.values()) if (e.kind === 'u' && Math.floor(e.x / TILE) === tx && Math.floor(e.y / TILE) === ty) { const [fx_, fy] = freeTileNear(S, tx, ty, tx, ty); e.x = (fx_ + .5) * TILE; e.y = (fy + .5) * TILE; reset(e); }
+      }
+      if (made) vils.forEach(u => { u.ord = { k: 'build', id: made.id }; reset(u); });
+      break;
+    }
     case 'train': {
       const b = S.ents.get(c.id); if (!b || b.o !== o || !b.done) return;
       const d = BT[b.t]; if (!d.train || !d.train.includes(c.u)) return;
@@ -425,7 +461,7 @@ function nearestEnemy(S, src, range, onlyUnits) {
   const tm = team(src.o);
   for (const e of S.ents.values()) {
     if (team(e.o) === tm || e.hp <= 0) continue;
-    if (e.kind === 'b' && onlyUnits) continue;
+    if (e.kind === 'b' && (onlyUnits || BT[e.t].wall)) continue;
     const d = distTo(src, e);
     if (d > range) continue;
     if (e.kind === 'u') { if (d < bud) { bud = d; bu = e; } }
@@ -439,7 +475,7 @@ function hit(S, a, t) {
   let dmg = d.atk;
   if (a.t === 'archer' && (t.t === 'bandit' || t.t === 'sword')) dmg += 2;
   if ((a.t === 'knight' || a.t === 'brider') && (t.t === 'archer' || t.t === 'barcher')) dmg += 4;
-  if (a.kind === 'u' && t.kind === 'b' && !d.ranged) dmg *= 1.5;
+  if (a.kind === 'u' && t.kind === 'b' && !d.ranged && !BT[t.t].wall) dmg *= 1.5;
   if (d.ranged || a.kind === 'b') fx(S, center(a), center(t));
   t.hp -= dmg;
   if (t.hp <= 0) { kill(S, t); return; }
@@ -463,9 +499,9 @@ function hit(S, a, t) {
 function kill(S, e) {
   S.ents.delete(e.id);
   if (e.kind === 'b') {
-    const s = BT[e.t].s;
-    for (let y = e.ty; y < e.ty + s; y++) for (let x = e.tx; x < e.tx + s; x++) { const i = y * MW + x; if (S.occ[i] === e.id) { S.occ[i] = 0; S.blk[i] = 0; } }
-    if (e.t === 'camp') msg(S, '🏴 Rosvoleiri tuhottu! Hienoa!', -1, { snd: 'done' });
+    markBld(S, e, false);
+    if (e.t === 'fence') { if (S.time - (S.fenceMsgT || -99) > 15) { S.fenceMsgT = S.time; msg(S, '🚧 Rosvot rikkovat aitaa!', e.o, { snd: 'alert', x: (e.tx + .5) * TILE, y: (e.ty + .5) * TILE }); } }
+    else if (e.t === 'camp') msg(S, '🏴 Rosvoleiri tuhottu! Hienoa!', -1, { snd: 'done' });
     else if (e.o !== BAN) msg(S, '💥 ' + (S.pl[e.o] ? S.pl[e.o].name + ': ' : '') + BT[e.t].n + ' tuhoutui', -1, { snd: 'alert' });
   }
 }
@@ -497,7 +533,7 @@ function retarget(S, u) {
   let t = nearestEnemy(S, u, 6);
   if (!t) {
     let bd = 1e9;
-    for (const e of S.ents.values()) { if (e.o === BAN) continue; const d = Math.hypot(...center(e).map((v, k) => v - (k ? u.y : u.x))) + (e.kind === 'u' ? 200 : 0); if (d < bd) { bd = d; t = e; } }
+    for (const e of S.ents.values()) { if (e.o === BAN || (e.kind === 'b' && BT[e.t].wall)) continue; const d = Math.hypot(...center(e).map((v, k) => v - (k ? u.y : u.x))) + (e.kind === 'u' ? 200 : 0); if (d < bd) { bd = d; t = e; } }
   }
   if (t) { u.ord = { k: 'atk', id: t.id, raid: true }; reset(u); } else u.ord = { k: 'idle' };
 }
@@ -641,7 +677,7 @@ function updUnit(S, u, dt) {
         b.prog += dt / d2.bt; b.hp = Math.min(d2.hp, b.hp + d2.hp * 0.9 * dt / d2.bt);
         if (b.prog >= 1) {
           b.prog = 1; b.done = true;
-          msg(S, '✅ ' + d2.n + ' valmis!', b.o, { snd: 'done' });
+          if (b.t !== 'fence' || ![...S.ents.values()].some(e => e.t === 'fence' && !e.done && e.o === b.o)) msg(S, '✅ ' + d2.n + ' valmis!', b.o, { snd: 'done' });
           recount(S);
         }
         break;
@@ -688,7 +724,7 @@ function spawnWave(S) {
   for (let k = 0; k < S.nP; k++) { const c = (n - 1 + k) % S.nP; if ([...S.ents.values()].some(e => e.kind === 'b' && e.o === c)) { tp = c; break; } }
   const camp = camps[(n - 1) % camps.length];
   let target = null, bd = 1e9; const [cx, cy] = center(camp);
-  for (const e of S.ents.values()) if (e.kind === 'b' && e.o === tp) { const [x, y] = center(e); const d = Math.hypot(x - cx, y - cy); if (d < bd) { bd = d; target = e; } }
+  for (const e of S.ents.values()) if (e.kind === 'b' && e.o === tp && !BT[e.t].wall) { const [x, y] = center(e); const d = Math.hypot(x - cx, y - cy); if (d < bd) { bd = d; target = e; } }
   if (!target) for (const e of S.ents.values()) if (e.o !== BAN) { target = e; break; }
   if (!target) return;
   for (let k = 0; k < size; k++) {
@@ -740,8 +776,8 @@ function separate(S) {
       const am = a.path && a.pi < a.path.length, bm = b.path && b.pi < b.path.length;
       if (am || bm) continue;
       const aw = a.act >= 2 && a.act !== 5, bw = b.act >= 2 && b.act !== 5;
-      if (!aw && walkableAt(S, a.x - nx, a.y - ny)) { a.x -= nx; a.y -= ny; }
-      if (!bw && walkableAt(S, b.x + nx, b.y + ny)) { b.x += nx; b.y += ny; }
+      if (!aw && walkableAt(S, a.x - nx, a.y - ny, a.o)) { a.x -= nx; a.y -= ny; }
+      if (!bw && walkableAt(S, b.x + nx, b.y + ny, b.o)) { b.x += nx; b.y += ny; }
     }
   }
 }
@@ -792,4 +828,4 @@ function makeSnap(S, fxs, ms) {
   return s;
 }
 
-if (typeof module !== 'undefined') module.exports = { newGame, step, applyCmd, makeSnap, genMap, TYPES, UT, BT, TILE, MW, MH, BASES, CAMPS, canPlace, maxHp, DIFF, MAPS };
+if (typeof module !== 'undefined') module.exports = { markBld, addBld, newUnit, newGame, step, applyCmd, makeSnap, genMap, TYPES, UT, BT, TILE, MW, MH, BASES, CAMPS, canPlace, maxHp, DIFF, MAPS };
