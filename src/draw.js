@@ -179,14 +179,16 @@ function drawBld(g, b, t, selected) {
       g.fillStyle = '#7f7f7f'; for (let k = 0; k < 7; k++) g.fillRect(8 + k * 12, 14, 8, 10);
       g.fillStyle = col; g.fillRect(10, 30, 76, 8);
       rr(g, 40, 58, 16, 26, 7, '#4a3020');
-      g.font = '20px sans-serif'; g.textAlign = 'center'; g.fillText('⚔️', 48, 56);
+      g.lineCap = 'round'; g.strokeStyle = '#dfe6ee'; g.lineWidth = 3;
+      g.beginPath(); g.moveTo(38, 42); g.lineTo(58, 58); g.moveTo(58, 42); g.lineTo(38, 58); g.stroke();
+      g.strokeStyle = '#8b6b2b'; g.beginPath(); g.moveTo(40, 52); g.lineTo(44, 48); g.moveTo(56, 52); g.lineTo(52, 48); g.stroke();
       break;
     case 'stable':
       rr(g, 6, 30, 84, 58, 4, '#9b6b43'); g.fillStyle = '#7d5232'; for (let k = 0; k < 8; k++) g.fillRect(6 + k * 11, 30, 1.5, 58);
       poly(g, [2, 34, 48, 8, 94, 34], col, dark);
       rr(g, 36, 56, 24, 32, 3, '#5b3a1e'); g.strokeStyle = '#c9a26b'; g.lineWidth = 2; g.beginPath(); g.moveTo(36, 56); g.lineTo(60, 88); g.moveTo(60, 56); g.lineTo(36, 88); g.stroke();
       rr(g, 70, 66, 14, 12, 3, '#e5c55a');
-      g.font = '18px sans-serif'; g.textAlign = 'center'; g.fillText('🐴', 20, 60);
+      g.strokeStyle = '#d9d9d9'; g.lineWidth = 3; g.beginPath(); g.arc(20, 56, 6, Math.PI * 0.15, Math.PI * 0.85, true); g.stroke();
       break;
     case 'tower':
       rr(g, 16, 18, 32, 42, 3, '#8a8a8a'); rr(g, 19, 21, 26, 39, 2, '#a5a5a5');
@@ -200,7 +202,7 @@ function drawBld(g, b, t, selected) {
       circ(g, 50, 74, 6, '#3a2a1a'); circ(g, 50, 71, 4 + Math.sin(t * 12) * 1, '#f39c12'); circ(g, 50, 70, 2, '#ffe08a');
       g.strokeStyle = '#2a1a0a'; g.lineWidth = 2; g.beginPath(); g.moveTo(80, 70); g.lineTo(80, 40); g.stroke();
       poly(g, [80, 40, 94, 45, 80, 50], '#111');
-      g.font = '9px sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText('☠', 86, 48);
+      circ(g, 86, 45, 2.6, '#fff');
       break;
   }
   g.globalAlpha = 1;
@@ -209,7 +211,7 @@ function drawBld(g, b, t, selected) {
     for (let k = 8; k < s; k += 14) { g.beginPath(); g.moveTo(k, 6); g.lineTo(k, s - 4); g.stroke(); }
     g.beginPath(); g.moveTo(4, s * 0.35); g.lineTo(s - 4, s * 0.35); g.moveTo(4, s * 0.7); g.lineTo(s - 4, s * 0.7); g.stroke();
     rr(g, 6, s / 2 - 6, s - 12, 12, 4, 'rgba(0,0,0,.6)'); rr(g, 8, s / 2 - 4, (s - 16) * b.prog, 8, 3, '#7bd389');
-    g.font = 'bold 9px sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText('🔨 ' + Math.floor(b.prog * 100) + '%', s / 2, s / 2 - 9);
+    g.font = 'bold 9px sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(Math.floor(b.prog * 100) + ' %', s / 2, s / 2 - 9);
   }
   if (selected) { g.strokeStyle = '#ffe14d'; g.lineWidth = 2.5; g.setLineDash([6, 4]); g.strokeRect(1, 1, s - 2, s - 2); g.setLineDash([]); }
   g.restore();

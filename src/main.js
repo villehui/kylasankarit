@@ -362,8 +362,8 @@ function drawFrame() {
     ctx.fillStyle = ok ? 'rgba(80,220,120,.35)' : 'rgba(255,70,70,.4)';
     ctx.fillRect(placing.tx * TILE, placing.ty * TILE, d.s * TILE, d.s * TILE);
     ctx.strokeStyle = ok ? '#4cd964' : '#ff3b30'; ctx.lineWidth = 2; ctx.strokeRect(placing.tx * TILE, placing.ty * TILE, d.s * TILE, d.s * TILE);
-    ctx.font = (d.s * 12) + 'px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(d.e, (placing.tx + d.s / 2) * TILE, (placing.ty + d.s / 2) * TILE); ctx.textBaseline = 'alphabetic';
+    ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+    ctx.fillText(d.n, (placing.tx + d.s / 2) * TILE, (placing.ty + d.s / 2) * TILE + 4);
   }
   // nuolet
   FX = FX.filter(f => now - f.t < 350);
@@ -412,7 +412,11 @@ function drawMini() {
   const w = mini.width;
   mctx.imageSmoothingEnabled = false;
   mctx.drawImage(drawMini.c, 0, 0, w, w);
-  for (const e of V.ents.values()) if (e.t === 'camp' && FOG.exp[e.ty * MW + e.tx]) { mctx.font = (w / 9) + 'px sans-serif'; mctx.textAlign = 'center'; mctx.fillText('☠️', (e.tx + 1.5) / MW * w, (e.ty + 2.5) / MH * w); }
+  for (const e of V.ents.values()) if (e.t === 'camp' && FOG.exp[e.ty * MW + e.tx]) {
+    const x = (e.tx + 1.5) / MW * w, y = (e.ty + 1.5) / MH * w, r = w / 22;
+    mctx.fillStyle = '#111'; mctx.fillRect(x - r * 1.3, y - r * 1.3, r * 2.6, r * 2.6);
+    mctx.strokeStyle = '#ff4d3d'; mctx.lineWidth = Math.max(2, r / 2); mctx.beginPath(); mctx.moveTo(x - r, y - r); mctx.lineTo(x + r, y + r); mctx.moveTo(x + r, y - r); mctx.lineTo(x - r, y + r); mctx.stroke();
+  }
   mctx.strokeStyle = '#fff'; mctx.lineWidth = Math.max(1, dpr);
   const k = w / (MW * TILE);
   mctx.strokeRect(cam.x * k, cam.y * k, W / cam.z * k, H / cam.z * k);
