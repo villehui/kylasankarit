@@ -269,7 +269,7 @@ function drawBld(g, b, t, selected) {
       g.fillStyle = '#2a2a2a'; g.fillRect(30, 28, 4, 10); sh(g, [27, 60, 27, 50, 32, 46, 37, 50, 37, 60], '#4a3020');
       break;
     case 'fence': drawFence(g, b); break;
-    case 'gate': drawGate(g, b, col, dark, t); break;
+    case 'gate': drawGate(g, b, col, dark, t, false); break;
     case 'camp':
       circ(g, 48, 52, 42, '#5e4e3a'); circ(g, 48, 52, 36, '#6d5b44');
       sh(g, [10, 70, 26, 38, 26, 70], '#8a3428'); sh(g, [26, 38, 42, 70, 26, 70], '#5e1f18');
@@ -322,16 +322,18 @@ function drawFence(g, b) {
   for (const [px, py] of pts) { const sd = Math.round((b.tx * TILE + px) * 7 + (b.ty * TILE + py) * 13); if (vert) pole(g, px + ((sd % 3) - 1) * 1.6, py, 15 + (sd % 4), sd, 8.5); else pole(g, px, py, 23 + (sd % 5), sd); }
 }
 // Porttitorni (2 ruutua): paksut pylväät, katto lohikäärmepäineen, lippu ja kaksi ovea
-function drawGate(g, b, col, dark, t) {
+// Portti piirretään kahdessa osassa: pohja (pylväät, ovet, aukko) ennen ukkoja ja katto ukkojen jälkeen,
+// jolloin portin läpi kulkeva ukko näyttää menevän katon alta.
+function drawGate(g, b, col, dark, t, roof) {
   const [cx, cy] = center(b);
   let near = false;
   for (const e of V.ents.values()) if (e.kind === 'u' && team(e.o) === team(b.o) && Math.abs(e.x - cx) < 46 && Math.abs(e.y - cy) < 46) { near = true; break; }
-  const now = performance.now(), dt = Math.min(.1, (now - (b._ot || now)) / 1000); b._ot = now;
-  b._op = Math.max(0, Math.min(1, (b._op || 0) + (near && b.done ? 1 : -1) * dt * 2.4));
+  if (!roof) { const now = performance.now(), dt = Math.min(.1, (now - (b._ot || now)) / 1000); b._ot = now;
+  b._op = Math.max(0, Math.min(1, (b._op || 0) + (near && b.done ? 1 : -1) * dt * 2.4)); }
   const op = b._op;
   const flag = (fx, fy) => { g.strokeStyle = '#4a3a2a'; g.lineWidth = 2; g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx, fy - 18); g.stroke(); g.beginPath(); g.moveTo(fx, fy - 18); for (let i = 0; i <= 8; i++) g.lineTo(fx + i * 2.1, fy - 18 + Math.sin(t * 5 - i * .7) * 2); for (let i = 8; i >= 0; i--) g.lineTo(fx + i * 2.1, fy - 10 + Math.sin(t * 5 - i * .7) * 2); g.closePath(); g.fillStyle = col; g.fill(); g.lineWidth = 1; g.strokeStyle = OL; g.stroke(); };
   const post = (x0, y0, w, h) => { g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x0 + 3, y0 + h - 6, w + 2, 8); sh(g, [x0, y0, x0 + w, y0, x0 + w, y0 + h, x0, y0 + h], lgrad(g, x0, 0, x0 + w, 0, '#cdb48c', '#7f6442')); };
-  if (!b.rot) { // vaakaportti 64×32
+  if (!b.rot && !roof) { // vaakaportti 64×32: pohja
     g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(-2, 24, 70, 10);
     post(-4, -8, 12, 34); post(56, -8, 12, 34);
     g.fillStyle = '#2a1f14'; g.fillRect(8, 4, 48, 22);
@@ -341,14 +343,16 @@ function drawGate(g, b, col, dark, t) {
       sh(g, [x0, 26, x0 + s * w, 26 - lift, x0 + s * w, 4 - lift, x0, 4], lgrad(g, Math.min(x0, x0 + s * dw), 0, Math.max(x0, x0 + s * dw), 0, '#b48a58', '#7a5530'), 1);
       g.fillStyle = '#3b2a1a'; g.fillRect(Math.min(x0, x0 + s * w), 10 - lift * .5, w, 2.5); g.fillRect(Math.min(x0, x0 + s * w), 20 - lift * .5, w, 2.5);
     }
+  } else if (!b.rot) { // vaakaportti: katto
     sh(g, [-8, -4, 32, -20, 72, -4, 72, 2, -8, 2], lgrad(g, 0, -20, 0, 2, '#8a6a42', '#5b4020'));
     g.strokeStyle = 'rgba(40,25,10,.5)'; g.lineWidth = 1; for (let k = 0; k < 8; k++) { g.beginPath(); g.moveTo(-6 + k * 10, 1); g.lineTo(-6 + k * 10, -5 - Math.min(k, 7 - k) * 3.2); g.stroke(); }
     for (const [x, s] of [[-8, -1], [72, 1]]) { g.strokeStyle = '#5b4020'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, -4); g.quadraticCurveTo(x + s * 6, -14, x + s * 2, -18); g.stroke(); }
     flag(32, -20);
-  } else { // pystyportti 32×64: katto pitkittäin, pylväät päissä, ovet kulkuaukon reunoilla
+  } else if (!roof) { // pystyportti 32×64: pohja (ovet kulkuaukon reunoilla)
     g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(6, 6, 34, 62);
     const dl = 22 * (1 - op);
     for (const xx of [-9, 33]) { g.fillStyle = '#2a1f14'; g.fillRect(xx, 10, 8, 44); sh(g, [xx, 10, xx + 8, 10, xx + 8, 10 + dl, xx, 10 + dl], lgrad(g, xx, 0, xx + 8, 0, '#b48a58', '#7a5530'), 1); sh(g, [xx, 54 - dl, xx + 8, 54 - dl, xx + 8, 54, xx, 54], lgrad(g, xx, 0, xx + 8, 0, '#b48a58', '#7a5530'), 1); }
+  } else { // pystyportti: katto ja pylväät
     sh(g, [-4, 2, 16, -8, 16, 62, -4, 58], lgrad(g, -4, 0, 16, 0, '#a07c4e', '#7a5a34'));
     sh(g, [16, -8, 36, 2, 36, 58, 16, 62], lgrad(g, 16, 0, 36, 0, '#6e5030', '#4e3418'));
     g.strokeStyle = 'rgba(40,25,10,.45)'; g.lineWidth = 1; for (let k = 1; k < 7; k++) { g.beginPath(); g.moveTo(-3, 2 + k * 8); g.lineTo(16, -8 + k * 9.6); g.lineTo(35, 2 + k * 8); g.stroke(); }
@@ -356,6 +360,12 @@ function drawGate(g, b, col, dark, t) {
     for (const [y, s2] of [[-8, -1], [62, 1]]) { g.strokeStyle = '#5b4020'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(16, y); g.quadraticCurveTo(23, y + s2 * 8, 19, y + s2 * 12); g.stroke(); }
     flag(16, -12);
   }
+}
+
+function drawGateRoof(g, b, t) {
+  g.save(); g.translate(b.tx * TILE, b.ty * TILE); if (!b.done) g.globalAlpha = 0.6;
+  drawGate(g, b, PCOL[b.o], PCOL_D[b.o], t, true);
+  g.restore();
 }
 
 // ---- Tunnelma: pilvien varjot ja linnut piirretään ruudun päälle ----

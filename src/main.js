@@ -357,6 +357,7 @@ function drawFrame() {
   for (const b of blds) if (b.t !== 'farm') drawBld(ctx, b, t, selSet.has(b.id));
   units.sort((a, b) => a[1][1] - b[1][1]);
   for (const [e, p] of units) drawUnit(ctx, e, p[0], p[1], t, selSet.has(e.id));
+  for (const b of blds) if (b.t === 'gate') drawGateRoof(ctx, b, t); // katto ukkojen päälle
   // sumu
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * MW + x;
