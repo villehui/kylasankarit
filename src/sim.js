@@ -25,8 +25,8 @@ const BT = {
   store:    { n: 'Varasto', e: '📦', s: 2, hp: 200, cost: { w: 80 }, bt: 12, drop: 1, sight: 4, info: 'Kyläläiset tuovat tavarat tänne. Rakenna kaukana olevan metsän, kullan tai kalapaikan viereen, niin matkat lyhenevät' },
   barracks: { n: 'Kasarmi', e: '⚔️', s: 3, hp: 400, cost: { w: 150 }, bt: 22, train: ['sword', 'archer'], sight: 4, info: 'Kouluttaa sotilaita' },
   stable:   { n: 'Talli', e: '🐴', s: 3, hp: 400, cost: { w: 150, g: 50 }, bt: 22, train: ['knight'], sight: 4, info: 'Kouluttaa ratsumiehiä' },
-  fence:    { n: 'Aita', e: '🚧', s: 1, hp: 300, cost: { w: 5 }, bt: 4, sight: 1, wall: 1, info: 'Rosvojen pitää kiertää tai rikkoa aita' },
-  gate:     { n: 'Portti', e: '🚪', s: 1, hp: 450, cost: { w: 40 }, bt: 10, sight: 2, wall: 1, gate: 1, info: 'Omat pääsevät läpi, rosvot eivät' },
+  fence:    { n: 'Aita', e: '', s: 1, hp: 300, cost: { w: 5 }, bt: 4, sight: 1, wall: 1, info: 'Rosvojen pitää kiertää tai rikkoa aita' },
+  gate:     { n: 'Portti', e: '', s: 1, hp: 450, cost: { w: 40 }, bt: 10, sight: 2, wall: 1, gate: 1, info: 'Omat pääsevät läpi, rosvot eivät' },
   tower:    { n: 'Torni', e: '🗼', s: 2, hp: 350, cost: { w: 100, g: 50 }, bt: 20, atk: 6, rng: 6.5, cd: 1.8, sight: 8, info: 'Ampuu rosvoja' },
   camp:     { n: 'Rosvoleiri', e: '🏴', s: 3, hp: 900, atk: 4, rng: 5, cd: 2.5, sight: 6 },
 };
@@ -45,6 +45,9 @@ const MAPS = {
   winter: { n: 'Talvimaa', e: '❄️' },
 };
 const dget = S => DIFF[S.diff] || DIFF.normal;
+// Rakennuksen koko ruutuina: portti on 2×1 (vaaka) tai 1×2 (pysty), muut neliöitä
+function dims(t, rot) { const d = BT[t]; return d.gate ? (rot ? [1, 2] : [2, 1]) : [d.s, d.s]; }
+const bdim = e => dims(e.t, e.rot);
 const RES_NAME = { w: 'puuta', f: 'ruokaa', g: 'kultaa' };
 const RES_E = { w: '🪵', f: '🍖', g: '🪙' };
 const RT_KEY = [null, 'w', 'g', 'f', 'f']; // 1 puu, 2 kulta, 3 marjat, 4 kalapaikka
@@ -174,9 +177,9 @@ function newGame(seed, nP, diff, names, map) {
 
 function maxHp(V, e) { return e.kind === 'u' ? UT[e.t].hp : e.t === 'camp' ? Math.round(BT.camp.hp * (DIFF[V.diff] || DIFF.normal).campHp * (1 + 0.3 * ((V.nP || 1) - 1))) : BT[e.t].hp; }
 function guardMax(S) { return dget(S).guards + (S.nP - 1); }
-function addBld(S, t, o, tx, ty, done) {
+function addBld(S, t, o, tx, ty, done, rot) {
   const d = BT[t];
-  const e = { id: S.nextId++, kind: 'b', t, o, tx, ty, hp: done ? d.hp : Math.max(1, d.hp * 0.1), done: !!done, prog: done ? 1 : 0, q: [], qp: 0, cd: 0, blocked: false };
+  const e = { id: S.nextId++, kind: 'b', t, o, tx, ty, rot: rot ? 1 : 0, hp: done ? d.hp : Math.max(1, d.hp * 0.1), done: !!done, prog: done ? 1 : 0, q: [], qp: 0, cd: 0, blocked: false };
   markBld(S, e, true);
   S.ents.set(e.id, e);
   return e;
@@ -184,8 +187,8 @@ function addBld(S, t, o, tx, ty, done) {
 // Merkitsee rakennuksen ruudut: occ = kuka on ruudussa, blk = estää kaikkia, gate = estää vain rosvoja,
 // wall = aita tai portti, jonka rosvot voivat murtaa
 function markBld(S, e, on) {
-  const d = BT[e.t];
-  for (let y = e.ty; y < e.ty + d.s; y++) for (let x = e.tx; x < e.tx + d.s; x++) {
+  const d = BT[e.t], [bw, bh] = bdim(e);
+  for (let y = e.ty; y < e.ty + bh; y++) for (let x = e.tx; x < e.tx + bw; x++) {
     const i = y * MW + x;
     if (on) { S.occ[i] = e.id; if (d.gate) S.gate[i] = 1; else if (!d.walk) S.blk[i] = 1; if (d.wall && S.wall) S.wall[i] = 1; }
     else if (S.occ[i] === e.id) { S.occ[i] = 0; S.blk[i] = 0; if (S.gate) S.gate[i] = 0; if (S.wall) S.wall[i] = 0; }
@@ -215,8 +218,8 @@ function freeTileNear(S, tx0, ty0, tx1, ty1) {
 }
 
 function spawnUnit(S, t, o, b) {
-  const s = BT[b.t].s;
-  const [x, y] = freeTileNear(S, b.tx, b.ty, b.tx + s - 1, b.ty + s - 1);
+  const [bw, bh] = bdim(b);
+  const [x, y] = freeTileNear(S, b.tx, b.ty, b.tx + bw - 1, b.ty + bh - 1);
   return newUnit(S, t, o, (x + 0.5) * TILE + (Math.random() - 0.5) * 10, (y + 0.5) * TILE + (Math.random() - 0.5) * 10);
 }
 
@@ -225,10 +228,10 @@ function fx(S, a, b) { S.fxOut.push([Math.round(a[0]), Math.round(a[1]), Math.ro
 
 function center(e) {
   if (e.kind === 'u') return [e.x, e.y];
-  const s = BT[e.t].s; return [(e.tx + s / 2) * TILE, (e.ty + s / 2) * TILE];
+  const [w, h] = bdim(e); return [(e.tx + w / 2) * TILE, (e.ty + h / 2) * TILE];
 }
 function distRect(x, y, b) { // pikseleinä
-  const s = BT[b.t].s, x0 = b.tx * TILE, y0 = b.ty * TILE, x1 = x0 + s * TILE, y1 = y0 + s * TILE;
+  const [w, h] = bdim(b), x0 = b.tx * TILE, y0 = b.ty * TILE, x1 = x0 + w * TILE, y1 = y0 + h * TILE;
   const dx = Math.max(x0 - x, 0, x - x1), dy = Math.max(y0 - y, 0, y - y1);
   return Math.hypot(dx, dy);
 }
@@ -236,10 +239,10 @@ function distTo(a, b) { // ruutuina, reunasta
   const [ax, ay] = center(a);
   if (b.kind === 'b') {
     const d = distRect(ax, ay, b) / TILE;
-    return a.kind === 'b' ? Math.max(0, d - BT[a.t].s / 2) : d;
+    return a.kind === 'b' ? Math.max(0, d - Math.min(...bdim(a)) / 2) : d;
   }
   const d = Math.hypot(b.x - ax, b.y - ay) / TILE - 0.35;
-  return a.kind === 'b' ? Math.max(0, d - BT[a.t].s / 2) : d;
+  return a.kind === 'b' ? Math.max(0, d - Math.min(...bdim(a)) / 2) : d;
 }
 
 function recount(S) {
@@ -337,12 +340,14 @@ function orderMove(S, u, x, y) {
   else pathTo(S, u, tx, ty, tx, ty, 1, null);
 }
 function own(S, o, ids) { return (ids || []).map(id => S.ents.get(id)).filter(e => e && e.kind === 'u' && e.o === o); }
-function canPlace(S, t, tx, ty) {
-  const s = BT[t].s;
-  for (let y = ty; y < ty + s; y++) for (let x = tx; x < tx + s; x++) {
+// o annettuna: portin saa rakentaa oman aidan päälle (aita korvataan portilla)
+function canPlace(S, t, tx, ty, rot, o) {
+  const [w, h] = dims(t, rot);
+  for (let y = ty; y < ty + h; y++) for (let x = tx; x < tx + w; x++) {
     if (!inb(x, y)) return false;
     const i = y * MW + x;
-    if (S.terr[i] === 1 || S.terr[i] === 3 || S.rt[i] !== 0 || S.occ[i] !== 0) return false;
+    if (S.terr[i] === 1 || S.terr[i] === 3 || S.rt[i] !== 0) return false;
+    if (S.occ[i] !== 0) { const f = S.ents.get(S.occ[i]); if (!(BT[t].gate && o !== undefined && f && f.t === 'fence' && team(f.o) === team(o))) return false; }
   }
   return true;
 }
@@ -388,7 +393,7 @@ function applyCmd(S, o, c) {
         else if (u.t === 'vil' && b.t !== 'camp' && b.hp < maxHp(S, b)) { u.ord = { k: 'repair', id: b.id }; reset(u); }
         else if (u.t === 'vil' && b.t === 'farm') { u.ord = { k: 'farm', id: b.id }; reset(u); }
         else if (u.t === 'vil' && BT[b.t].drop && u.ca > 0) { u.ord = { k: 'drop', ret: null }; reset(u); }
-        else orderMove(S, u, bx + (Math.random() - 0.5) * 20, by + BT[b.t].s * TILE / 2 + 16);
+        else orderMove(S, u, bx + (Math.random() - 0.5) * 20, by + bdim(b)[1] * TILE / 2 + 16);
       });
       break;
     }
@@ -396,14 +401,19 @@ function applyCmd(S, o, c) {
       const d = BT[c.t]; if (!d || !d.bt) return;
       const vils = own(S, o, c.ids).filter(u => u.t === 'vil');
       if (!vils.length) return;
-      if (!canPlace(S, c.t, c.tx | 0, c.ty | 0)) { msg(S, '🚫 Siihen ei voi rakentaa', o); return; }
+      const rot = d.gate && c.rot ? 1 : 0;
+      if (!canPlace(S, c.t, c.tx | 0, c.ty | 0, rot, o)) { msg(S, '🚫 Siihen ei voi rakentaa', o); return; }
       if (!canAfford(P.res, d.cost)) { msg(S, '😕 Ei tarpeeksi tavaraa: ' + d.n + ' maksaa ' + costTxt(d.cost), o); return; }
       for (const k in d.cost) P.res[k] -= d.cost[k];
-      const b = addBld(S, c.t, o, c.tx | 0, c.ty | 0, false);
+      if (d.gate) { // portti korvaa alla olevat aidan osat
+        const [gw, gh] = dims(c.t, rot);
+        for (let y = c.ty | 0; y < (c.ty | 0) + gh; y++) for (let x = c.tx | 0; x < (c.tx | 0) + gw; x++) { const f = S.ents.get(S.occ[y * MW + x]); if (f && f.t === 'fence') { S.ents.delete(f.id); markBld(S, f, false); } }
+      }
+      const b = addBld(S, c.t, o, c.tx | 0, c.ty | 0, false, rot);
       for (const e of S.ents.values()) {
         if (e.kind !== 'u') continue;
         const tx = Math.floor(e.x / TILE), ty = Math.floor(e.y / TILE);
-        if (S.blk[ty * MW + tx]) { const [fx_, fy] = freeTileNear(S, b.tx, b.ty, b.tx + d.s - 1, b.ty + d.s - 1); e.x = (fx_ + 0.5) * TILE; e.y = (fy + 0.5) * TILE; reset(e); }
+        if (S.blk[ty * MW + tx] || (S.gate[ty * MW + tx] && e.o === BAN)) { const [bw2, bh2] = bdim(b); const [fx_, fy] = freeTileNear(S, b.tx, b.ty, b.tx + bw2 - 1, b.ty + bh2 - 1); e.x = (fx_ + 0.5) * TILE; e.y = (fy + 0.5) * TILE; reset(e); }
       }
       vils.forEach(u => { u.ord = { k: 'build', id: b.id }; reset(u); });
       break;
@@ -500,7 +510,7 @@ function kill(S, e) {
   S.ents.delete(e.id);
   if (e.kind === 'b') {
     markBld(S, e, false);
-    if (e.t === 'fence') { if (S.time - (S.fenceMsgT || -99) > 15) { S.fenceMsgT = S.time; msg(S, '🚧 Rosvot rikkovat aitaa!', e.o, { snd: 'alert', x: (e.tx + .5) * TILE, y: (e.ty + .5) * TILE }); } }
+    if (e.t === 'fence') { if (S.time - (S.fenceMsgT || -99) > 15) { S.fenceMsgT = S.time; msg(S, '⚠️ Rosvot rikkovat aitaa!', e.o, { snd: 'alert', x: (e.tx + .5) * TILE, y: (e.ty + .5) * TILE }); } }
     else if (e.t === 'camp') msg(S, '🏴 Rosvoleiri tuhottu! Hienoa!', -1, { snd: 'done' });
     else if (e.o !== BAN) msg(S, '💥 ' + (S.pl[e.o] ? S.pl[e.o].name + ': ' : '') + BT[e.t].n + ' tuhoutui', -1, { snd: 'alert' });
   }
@@ -572,7 +582,7 @@ function updUnit(S, u, dt) {
       u.act = 1;
       if (u.rp <= 0) {
         u.rp = 0.8 + Math.random() * 0.4;
-        if (t.kind === 'b') { const s = BT[t.t].s; pathTo(S, u, t.tx, t.ty, t.tx + s - 1, t.ty + s - 1, d.ranged ? Math.max(1, Math.floor(d.rng - 0.5)) : 1, null); }
+        if (t.kind === 'b') { const [w, h] = bdim(t); pathTo(S, u, t.tx, t.ty, t.tx + w - 1, t.ty + h - 1, d.ranged ? Math.max(1, Math.floor(d.rng - 0.5)) : 1, null); }
         else { const tx = Math.floor(t.x / TILE), ty = Math.floor(t.y / TILE); pathTo(S, u, tx, ty, tx, ty, d.ranged ? Math.max(0, Math.floor(d.rng - 1)) : 0, null); }
       }
       if (u.path && u.pi < u.path.length) stepMove(S, u, dt);
@@ -634,7 +644,7 @@ function updUnit(S, u, dt) {
         u.ord = o.ret || { k: 'idle' }; reset(u); break;
       }
       u.act = 5;
-      if ((!u.path || u.pi >= u.path.length || o.bid !== b.id) && u.rp <= 0) { u.rp = 1; o.bid = b.id; const s = BT[b.t].s; pathTo(S, u, b.tx, b.ty, b.tx + s - 1, b.ty + s - 1, 1, null); }
+      if ((!u.path || u.pi >= u.path.length || o.bid !== b.id) && u.rp <= 0) { u.rp = 1; o.bid = b.id; const [w, h] = bdim(b); pathTo(S, u, b.tx, b.ty, b.tx + w - 1, b.ty + h - 1, 1, null); }
       stepMove(S, u, dt);
       break;
     }
@@ -656,7 +666,7 @@ function updUnit(S, u, dt) {
         break;
       }
       u.act = 1;
-      if ((!u.path || u.pi >= u.path.length) && u.rp <= 0) { u.rp = 1; const s2 = BT[b.t].s; pathTo(S, u, b.tx, b.ty, b.tx + s2 - 1, b.ty + s2 - 1, 1, null); }
+      if ((!u.path || u.pi >= u.path.length) && u.rp <= 0) { u.rp = 1; const [w, h] = bdim(b); pathTo(S, u, b.tx, b.ty, b.tx + w - 1, b.ty + h - 1, 1, null); }
       stepMove(S, u, dt);
       break;
     }
@@ -683,7 +693,7 @@ function updUnit(S, u, dt) {
         break;
       }
       u.act = 1;
-      if ((!u.path || u.pi >= u.path.length) && u.rp <= 0) { u.rp = 1; const s = BT[b.t].s; pathTo(S, u, b.tx, b.ty, b.tx + s - 1, b.ty + s - 1, 1, null); }
+      if ((!u.path || u.pi >= u.path.length) && u.rp <= 0) { u.rp = 1; const [w, h] = bdim(b); pathTo(S, u, b.tx, b.ty, b.tx + w - 1, b.ty + h - 1, 1, null); }
       stepMove(S, u, dt);
       break;
     }
@@ -821,11 +831,11 @@ function makeSnap(S, fxs, ms) {
   const e = [];
   for (const x of S.ents.values()) {
     if (x.kind === 'u') e.push([x.id, TIDX[x.t], x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act | 0, x.ct ? 'wfg'.indexOf(x.ct) + 1 : 0, x.ca | 0, x.dir]);
-    else e.push([x.id, TIDX[x.t], x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 1 : 0, Math.round(x.prog * 100), x.q.map(t => TIDX[t]), Math.round(x.qp * 100), x.blocked ? 1 : 0]);
+    else e.push([x.id, TIDX[x.t], x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 1 : 0, Math.round(x.prog * 100), x.q.map(t => TIDX[t]), Math.round(x.qp * 100), x.blocked ? 1 : 0, x.rot | 0]);
   }
   const s = { t: 's', tm: Math.round(S.time * 10) / 10, pl: S.pl.map(p => [Math.floor(p.res.w), Math.floor(p.res.f), Math.floor(p.res.g), p.pop, p.cap, p.name]),
     e, r: [...S.rdirty].map(i => [i, S.rt[i]]), fx: fxs, m: ms, w: [S.wave.n, Math.round(S.wave.next)], st: S.status, pz: S.paused ? 1 : 0 };
   return s;
 }
 
-if (typeof module !== 'undefined') module.exports = { markBld, addBld, newUnit, newGame, step, applyCmd, makeSnap, genMap, TYPES, UT, BT, TILE, MW, MH, BASES, CAMPS, canPlace, maxHp, DIFF, MAPS };
+if (typeof module !== 'undefined') module.exports = { dims, bdim, markBld, addBld, newUnit, newGame, step, applyCmd, makeSnap, genMap, TYPES, UT, BT, TILE, MW, MH, BASES, CAMPS, canPlace, maxHp, DIFF, MAPS };

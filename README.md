@@ -49,7 +49,7 @@ Family Linkissä sivun voi tarvittaessa merkitä aina sallituksi samalla tavalla
   - 😎 **Normaali:** ensimmäinen hyökkäys 4 minuutin kohdalla, sitten 2,5 minuutin välein.
   - 🔥 **Vaikea:** ensimmäinen hyökkäys 3 minuutin kohdalla, sitten 2 minuutin välein. Aallot ovat isompia, rosvojousimiehet ja -ratsastajat tulevat aikaisemmin, leirit kestävät enemmän ja aloitustavaraa on vähemmän.
 - **Kartat:** 🌲 Metsämaa (paljon metsää), 🏞️ Järvimaa (järviä ja siltoja), 🌼 Niittymaa (avara, enemmän kultaa ja marjoja) ja ❄️ Talvimaa (luminen metsä). 🎲 Arvonta valitsee kartan sattumanvaraisesti. Jokainen peli arpoo kartan yksityiskohdat uudestaan.
-- **Aita ja portti:** valitse kyläläinen → 🚧 Aita → napauta aidan alku ja loppu → ✅ (5 puuta / osa, enintään 20 osaa kerralla). Aita liittyy viereisiin aitoihin, portteihin, torneihin ja muihin rakennuksiin. Rosvot joutuvat kiertämään aidan tai rikkomaan sen, mikä vie niiltä aikaa. 🚪 Portista (40 puuta) pääsevät läpi vain omat ja kavereiden ukot.
+- **Aita ja portti (viikinkipaalutus):** valitse kyläläinen → Aita → napauta aidan alku ja loppu → ✅ (5 puuta / osa, enintään 20 osaa kerralla). Paalutus liittyy viereisiin aitoihin, portteihin, torneihin ja muihin rakennuksiin. Rosvot joutuvat kiertämään sen tai rikkomaan sen. Portti (40 puuta) on kahden ruudun levyinen porttitorni, jonka voi rakentaa valmiin aidan päälle: se korvaa aidan osat ja kääntyy aidan suuntaiseksi (↻ kääntää käsin). Portista pääsevät vain omat ja kavereiden ukot.
 - **Korjaaminen:** rosvojen rikkoman rakennuksen voi korjata valitsemalla kyläläisen ja napauttamalla rakennusta. Yksi puu korjaa 10 kestopistettä.
 
 ## Grafiikka ja äänet

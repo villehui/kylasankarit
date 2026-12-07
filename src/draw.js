@@ -211,7 +211,7 @@ function house(g, s, big, col, dark, t, seed) {
 }
 
 function drawBld(g, b, t, selected) {
-  const d = BT[b.t], s = d.s * TILE, x = b.tx * TILE, y = b.ty * TILE;
+  const d = BT[b.t], s = d.s * TILE, x = b.tx * TILE, y = b.ty * TILE, [bw, bh] = bdim(b);
   const col = PCOL[b.o], dark = PCOL_D[b.o];
   g.save(); g.translate(x, y);
   if (b.t !== 'farm' && !d.wall) ell(g, s / 2 + 7, s - 3, s / 2 + 3, 7, 'rgba(0,0,0,.28)');
@@ -269,7 +269,7 @@ function drawBld(g, b, t, selected) {
       g.fillStyle = '#2a2a2a'; g.fillRect(30, 28, 4, 10); sh(g, [27, 60, 27, 50, 32, 46, 37, 50, 37, 60], '#4a3020');
       break;
     case 'fence': drawFence(g, b); break;
-    case 'gate': drawGate(g, b, col, dark); break;
+    case 'gate': drawGate(g, b, col, dark, t); break;
     case 'camp':
       circ(g, 48, 52, 42, '#5e4e3a'); circ(g, 48, 52, 36, '#6d5b44');
       sh(g, [10, 70, 26, 38, 26, 70], '#8a3428'); sh(g, [26, 38, 42, 70, 26, 70], '#5e1f18');
@@ -282,7 +282,7 @@ function drawBld(g, b, t, selected) {
       break;
   }
   g.globalAlpha = 1;
-  if (!b.done && d.s === 1) { rr(g, 3, 24, 26, 6, 3, 'rgba(0,0,0,.6)'); rr(g, 4, 25, 24 * b.prog, 4, 2, '#7bd389'); }
+  if (!b.done && d.wall) { rr(g, 3, bh * TILE - 8, bw * TILE - 6, 6, 3, 'rgba(0,0,0,.6)'); rr(g, 4, bh * TILE - 7, (bw * TILE - 8) * b.prog, 4, 2, '#7bd389'); }
   else if (!b.done) {
     g.strokeStyle = '#6b4423'; g.lineWidth = 2;
     for (let k = 8; k < s; k += 14) { g.beginPath(); g.moveTo(k, 6); g.lineTo(k, s - 4); g.stroke(); }
@@ -290,7 +290,7 @@ function drawBld(g, b, t, selected) {
     rr(g, 6, s / 2 - 6, s - 12, 12, 4, 'rgba(0,0,0,.6)'); rr(g, 8, s / 2 - 4, (s - 16) * b.prog, 8, 3, '#7bd389');
     g.font = 'bold 9px sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(Math.floor(b.prog * 100) + ' %', s / 2, s / 2 - 9);
   }
-  if (selected) { g.strokeStyle = '#ffe14d'; g.lineWidth = 2.5; g.setLineDash([6, 4]); g.strokeRect(1, 1, s - 2, s - 2); g.setLineDash([]); }
+  if (selected) { g.strokeStyle = '#ffe14d'; g.lineWidth = 2.5; g.setLineDash([6, 4]); g.strokeRect(1, 1, bw * TILE - 2, bh * TILE - 2); g.setLineDash([]); }
   g.restore();
 }
 
@@ -302,33 +302,59 @@ function wallLink(b, dx, dy) {
   return BT[n.t].wall ? 1 : 2;
 }
 const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+// Viikinkipaalutus: teroitettuja hirsiä keskeltä kohti jokaista liitettyä naapuria
+function pole(g, x, yb, h, seed, w = 6.2) {
+  const top = yb - h;
+  g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(x - w / 2 + 2, yb - 3, w + 1, 5);
+  poly(g, [x - w / 2, yb, x - w / 2, top + 5, x, top, x + w / 2, top + 5, x + w / 2, yb], lgrad(g, x - w / 2, 0, x + w / 2, 0, '#e0cfae', '#8c7350'));
+  g.lineWidth = .9; g.strokeStyle = OL; g.stroke();
+  g.strokeStyle = 'rgba(90,70,40,.4)'; g.lineWidth = .8; g.beginPath(); g.moveTo(x - 0.8 + (seed % 3) * .4, top + 7); g.lineTo(x - 0.4, yb - 2); g.stroke();
+  g.fillStyle = '#5b3e22'; g.fillRect(x - w / 2, yb - 9, w, 2);
+}
 function drawFence(g, b) {
   const L = DIRS8.filter(([dx, dy]) => wallLink(b, dx, dy) && (!dx || !dy || (!wallLink(b, dx, 0) && !wallLink(b, 0, dy))));
-  const ends = L.length ? L.map(([dx, dy]) => [16 + dx * 16, 16 + dy * 16]) : [[4, 16], [28, 16]];
-  const rail = (yo, w, c) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); for (const [ex, ey] of ends) { g.moveTo(16, 16 + yo); g.lineTo(ex, ey + yo); } g.stroke(); };
-  rail(4, 4, 'rgba(0,0,0,.22)'); // varjo
-  for (const yo of [-8, -2]) { rail(yo, 4.5, '#4e3218'); rail(yo, 2.4, '#b07a44'); }
-  // tolppa
-  g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(16, 14, 5, 7);
-  sh(g, [12.5, 18, 12.5, 2, 16, -1, 19.5, 2, 19.5, 18], lgrad(g, 12, 0, 20, 0, '#b78251', '#6e4523'));
-  g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(13.5, 3, 1.2, 14);
+  const segs = L.length ? L : [[1, 0], [-1, 0]];
+  const pts = [[16, 22]];
+  for (const [dx, dy] of segs) { const len = dx && dy ? 22.6 : 16, n = Math.round(len / 5.4); for (let k = 1; k <= n; k++) pts.push([16 + dx * 16 * k / n, 22 + dy * 16 * k / n]); }
+  pts.sort((p, q) => p[1] - q[1] || p[0] - q[0]);
+  // pystysuunnassa hirret näkyvät tiiviinä rivinä ylhäältä päin: lyhyempiä ja leveämpiä, hieman sivuttain limittäin
+  const vert = !segs.some(([dx]) => dx);
+  for (const [px, py] of pts) { const sd = Math.round((b.tx * TILE + px) * 7 + (b.ty * TILE + py) * 13); if (vert) pole(g, px + ((sd % 3) - 1) * 1.6, py, 15 + (sd % 4), sd, 8.5); else pole(g, px, py, 23 + (sd % 5), sd); }
 }
-function drawGate(g, b, col, dark) {
-  const horiz = wallLink(b, -1, 0) || wallLink(b, 1, 0) || !(wallLink(b, 0, -1) || wallLink(b, 0, 1));
-  // portti aukeaa, kun oma ukko on lähellä
-  let open = false; const cx = (b.tx + .5) * TILE, cy = (b.ty + .5) * TILE;
-  for (const e of V.ents.values()) if (e.kind === 'u' && team(e.o) === team(b.o) && Math.abs(e.x - cx) < 30 && Math.abs(e.y - cy) < 30) { open = true; break; }
-  const pillar = (x, y) => { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x + 2, y + 4, 7, 16); sh(g, [x, y + 18, x, y, x + 7, y, x + 7, y + 18], lgrad(g, x, 0, x + 7, 0, '#d0ccc4', '#86817a')); sh(g, [x - 1, y + 1, x - 1, y - 3, x + 8, y - 3, x + 8, y + 1], '#a9a49c', 1); };
-  if (horiz) {
-    pillar(-1, 2); pillar(26, 2);
-    if (open) { sh(g, [6, 18, 6, 6, 9, 4, 9, 16], '#8b5a2b'); sh(g, [26, 18, 26, 6, 23, 4, 23, 16], '#8b5a2b'); }
-    else { sh(g, [6, 18, 6, 5, 26, 5, 26, 18], lgrad(g, 0, 5, 0, 18, '#b07a44', '#7a4e26')); g.fillStyle = 'rgba(60,35,15,.45)'; for (let k = 1; k < 5; k++) g.fillRect(6 + k * 4, 5, 1, 13); g.fillStyle = '#3b2a1a'; g.fillRect(6, 10, 20, 2); }
-    sh(g, [-1, -3, 33, -3, 33, 1, -1, 1], dark, 1); g.fillStyle = col; g.fillRect(12, -3, 8, 8);
-  } else {
-    pillar(12.5, -4); pillar(12.5, 22);
-    if (open) { sh(g, [13, 14, 19, 14, 19, 17, 13, 17], '#8b5a2b'); }
-    else { sh(g, [12, 14, 20, 14, 20, 28, 12, 28], lgrad(g, 12, 0, 20, 0, '#b07a44', '#7a4e26')); g.fillStyle = 'rgba(60,35,15,.45)'; g.fillRect(15.5, 14, 1, 14); }
-    g.fillStyle = col; g.fillRect(13, -6, 6, 5);
+// Porttitorni (2 ruutua): paksut pylväät, katto lohikäärmepäineen, lippu ja kaksi ovea
+function drawGate(g, b, col, dark, t) {
+  const [cx, cy] = center(b);
+  let near = false;
+  for (const e of V.ents.values()) if (e.kind === 'u' && team(e.o) === team(b.o) && Math.abs(e.x - cx) < 46 && Math.abs(e.y - cy) < 46) { near = true; break; }
+  const now = performance.now(), dt = Math.min(.1, (now - (b._ot || now)) / 1000); b._ot = now;
+  b._op = Math.max(0, Math.min(1, (b._op || 0) + (near && b.done ? 1 : -1) * dt * 2.4));
+  const op = b._op;
+  const flag = (fx, fy) => { g.strokeStyle = '#4a3a2a'; g.lineWidth = 2; g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx, fy - 18); g.stroke(); g.beginPath(); g.moveTo(fx, fy - 18); for (let i = 0; i <= 8; i++) g.lineTo(fx + i * 2.1, fy - 18 + Math.sin(t * 5 - i * .7) * 2); for (let i = 8; i >= 0; i--) g.lineTo(fx + i * 2.1, fy - 10 + Math.sin(t * 5 - i * .7) * 2); g.closePath(); g.fillStyle = col; g.fill(); g.lineWidth = 1; g.strokeStyle = OL; g.stroke(); };
+  const post = (x0, y0, w, h) => { g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x0 + 3, y0 + h - 6, w + 2, 8); sh(g, [x0, y0, x0 + w, y0, x0 + w, y0 + h, x0, y0 + h], lgrad(g, x0, 0, x0 + w, 0, '#cdb48c', '#7f6442')); };
+  if (!b.rot) { // vaakaportti 64×32
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(-2, 24, 70, 10);
+    post(-4, -8, 12, 34); post(56, -8, 12, 34);
+    g.fillStyle = '#2a1f14'; g.fillRect(8, 4, 48, 22);
+    const dw = 24;
+    for (const [x0, s] of [[8, 1], [56, -1]]) {
+      const w = dw * (.22 + .78 * (1 - op)), lift = op * 8;
+      sh(g, [x0, 26, x0 + s * w, 26 - lift, x0 + s * w, 4 - lift, x0, 4], lgrad(g, Math.min(x0, x0 + s * dw), 0, Math.max(x0, x0 + s * dw), 0, '#b48a58', '#7a5530'), 1);
+      g.fillStyle = '#3b2a1a'; g.fillRect(Math.min(x0, x0 + s * w), 10 - lift * .5, w, 2.5); g.fillRect(Math.min(x0, x0 + s * w), 20 - lift * .5, w, 2.5);
+    }
+    sh(g, [-8, -4, 32, -20, 72, -4, 72, 2, -8, 2], lgrad(g, 0, -20, 0, 2, '#8a6a42', '#5b4020'));
+    g.strokeStyle = 'rgba(40,25,10,.5)'; g.lineWidth = 1; for (let k = 0; k < 8; k++) { g.beginPath(); g.moveTo(-6 + k * 10, 1); g.lineTo(-6 + k * 10, -5 - Math.min(k, 7 - k) * 3.2); g.stroke(); }
+    for (const [x, s] of [[-8, -1], [72, 1]]) { g.strokeStyle = '#5b4020'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, -4); g.quadraticCurveTo(x + s * 6, -14, x + s * 2, -18); g.stroke(); }
+    flag(32, -20);
+  } else { // pystyportti 32×64: katto pitkittäin, pylväät päissä, ovet kulkuaukon reunoilla
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(6, 6, 34, 62);
+    const dl = 22 * (1 - op);
+    for (const xx of [-9, 33]) { g.fillStyle = '#2a1f14'; g.fillRect(xx, 10, 8, 44); sh(g, [xx, 10, xx + 8, 10, xx + 8, 10 + dl, xx, 10 + dl], lgrad(g, xx, 0, xx + 8, 0, '#b48a58', '#7a5530'), 1); sh(g, [xx, 54 - dl, xx + 8, 54 - dl, xx + 8, 54, xx, 54], lgrad(g, xx, 0, xx + 8, 0, '#b48a58', '#7a5530'), 1); }
+    sh(g, [-4, 2, 16, -8, 16, 62, -4, 58], lgrad(g, -4, 0, 16, 0, '#a07c4e', '#7a5a34'));
+    sh(g, [16, -8, 36, 2, 36, 58, 16, 62], lgrad(g, 16, 0, 36, 0, '#6e5030', '#4e3418'));
+    g.strokeStyle = 'rgba(40,25,10,.45)'; g.lineWidth = 1; for (let k = 1; k < 7; k++) { g.beginPath(); g.moveTo(-3, 2 + k * 8); g.lineTo(16, -8 + k * 9.6); g.lineTo(35, 2 + k * 8); g.stroke(); }
+    post(9, -14, 14, 14); post(9, 58, 14, 12);
+    for (const [y, s2] of [[-8, -1], [62, 1]]) { g.strokeStyle = '#5b4020'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(16, y); g.quadraticCurveTo(23, y + s2 * 8, 19, y + s2 * 12); g.stroke(); }
+    flag(16, -12);
   }
 }
 

@@ -162,8 +162,8 @@ const BT = {
   store:    { n: 'Varasto', e: '📦', s: 2, hp: 200, cost: { w: 80 }, bt: 12, drop: 1, sight: 4, info: 'Kyläläiset tuovat tavarat tänne. Rakenna kaukana olevan metsän, kullan tai kalapaikan viereen, niin matkat lyhenevät' },
   barracks: { n: 'Kasarmi', e: '⚔️', s: 3, hp: 400, cost: { w: 150 }, bt: 22, train: ['sword', 'archer'], sight: 4, info: 'Kouluttaa sotilaita' },
   stable:   { n: 'Talli', e: '🐴', s: 3, hp: 400, cost: { w: 150, g: 50 }, bt: 22, train: ['knight'], sight: 4, info: 'Kouluttaa ratsumiehiä' },
-  fence:    { n: 'Aita', e: '🚧', s: 1, hp: 300, cost: { w: 5 }, bt: 4, sight: 1, wall: 1, info: 'Rosvojen pitää kiertää tai rikkoa aita' },
-  gate:     { n: 'Portti', e: '🚪', s: 1, hp: 450, cost: { w: 40 }, bt: 10, sight: 2, wall: 1, gate: 1, info: 'Omat pääsevät läpi, rosvot eivät' },
+  fence:    { n: 'Aita', e: '', s: 1, hp: 300, cost: { w: 5 }, bt: 4, sight: 1, wall: 1, info: 'Rosvojen pitää kiertää tai rikkoa aita' },
+  gate:     { n: 'Portti', e: '', s: 1, hp: 450, cost: { w: 40 }, bt: 10, sight: 2, wall: 1, gate: 1, info: 'Omat pääsevät läpi, rosvot eivät' },
   tower:    { n: 'Torni', e: '🗼', s: 2, hp: 350, cost: { w: 100, g: 50 }, bt: 20, atk: 6, rng: 6.5, cd: 1.8, sight: 8, info: 'Ampuu rosvoja' },
   camp:     { n: 'Rosvoleiri', e: '🏴', s: 3, hp: 900, atk: 4, rng: 5, cd: 2.5, sight: 6 },
 };
@@ -182,6 +182,9 @@ const MAPS = {
   winter: { n: 'Talvimaa', e: '❄️' },
 };
 const dget = S => DIFF[S.diff] || DIFF.normal;
+// Rakennuksen koko ruutuina: portti on 2×1 (vaaka) tai 1×2 (pysty), muut neliöitä
+function dims(t, rot) { const d = BT[t]; return d.gate ? (rot ? [1, 2] : [2, 1]) : [d.s, d.s]; }
+const bdim = e => dims(e.t, e.rot);
 const RES_NAME = { w: 'puuta', f: 'ruokaa', g: 'kultaa' };
 const RES_E = { w: '🪵', f: '🍖', g: '🪙' };
 const RT_KEY = [null, 'w', 'g', 'f', 'f']; // 1 puu, 2 kulta, 3 marjat, 4 kalapaikka
@@ -311,9 +314,9 @@ function newGame(seed, nP, diff, names, map) {
 
 function maxHp(V, e) { return e.kind === 'u' ? UT[e.t].hp : e.t === 'camp' ? Math.round(BT.camp.hp * (DIFF[V.diff] || DIFF.normal).campHp * (1 + 0.3 * ((V.nP || 1) - 1))) : BT[e.t].hp; }
 function guardMax(S) { return dget(S).guards + (S.nP - 1); }
-function addBld(S, t, o, tx, ty, done) {
+function addBld(S, t, o, tx, ty, done, rot) {
   const d = BT[t];
-  const e = { id: S.nextId++, kind: 'b', t, o, tx, ty, hp: done ? d.hp : Math.max(1, d.hp * 0.1), done: !!done, prog: done ? 1 : 0, q: [], qp: 0, cd: 0, blocked: false };
+  const e = { id: S.nextId++, kind: 'b', t, o, tx, ty, rot: rot ? 1 : 0, hp: done ? d.hp : Math.max(1, d.hp * 0.1), done: !!done, prog: done ? 1 : 0, q: [], qp: 0, cd: 0, blocked: false };
   markBld(S, e, true);
   S.ents.set(e.id, e);
   return e;
@@ -321,8 +324,8 @@ function addBld(S, t, o, tx, ty, done) {
 // Merkitsee rakennuksen ruudut: occ = kuka on ruudussa, blk = estää kaikkia, gate = estää vain rosvoja,
 // wall = aita tai portti, jonka rosvot voivat murtaa
 function markBld(S, e, on) {
-  const d = BT[e.t];
-  for (let y = e.ty; y < e.ty + d.s; y++) for (let x = e.tx; x < e.tx + d.s; x++) {
+  const d = BT[e.t], [bw, bh] = bdim(e);
+  for (let y = e.ty; y < e.ty + bh; y++) for (let x = e.tx; x < e.tx + bw; x++) {
     const i = y * MW + x;
     if (on) { S.occ[i] = e.id; if (d.gate) S.gate[i] = 1; else if (!d.walk) S.blk[i] = 1; if (d.wall && S.wall) S.wall[i] = 1; }
     else if (S.occ[i] === e.id) { S.occ[i] = 0; S.blk[i] = 0; if (S.gate) S.gate[i] = 0; if (S.wall) S.wall[i] = 0; }
@@ -352,8 +355,8 @@ function freeTileNear(S, tx0, ty0, tx1, ty1) {
 }
 
 function spawnUnit(S, t, o, b) {
-  const s = BT[b.t].s;
-  const [x, y] = freeTileNear(S, b.tx, b.ty, b.tx + s - 1, b.ty + s - 1);
+  const [bw, bh] = bdim(b);
+  const [x, y] = freeTileNear(S, b.tx, b.ty, b.tx + bw - 1, b.ty + bh - 1);
   return newUnit(S, t, o, (x + 0.5) * TILE + (Math.random() - 0.5) * 10, (y + 0.5) * TILE + (Math.random() - 0.5) * 10);
 }
 
@@ -362,10 +365,10 @@ function fx(S, a, b) { S.fxOut.push([Math.round(a[0]), Math.round(a[1]), Math.ro
 
 function center(e) {
   if (e.kind === 'u') return [e.x, e.y];
-  const s = BT[e.t].s; return [(e.tx + s / 2) * TILE, (e.ty + s / 2) * TILE];
+  const [w, h] = bdim(e); return [(e.tx + w / 2) * TILE, (e.ty + h / 2) * TILE];
 }
 function distRect(x, y, b) { // pikseleinä
-  const s = BT[b.t].s, x0 = b.tx * TILE, y0 = b.ty * TILE, x1 = x0 + s * TILE, y1 = y0 + s * TILE;
+  const [w, h] = bdim(b), x0 = b.tx * TILE, y0 = b.ty * TILE, x1 = x0 + w * TILE, y1 = y0 + h * TILE;
   const dx = Math.max(x0 - x, 0, x - x1), dy = Math.max(y0 - y, 0, y - y1);
   return Math.hypot(dx, dy);
 }
@@ -373,10 +376,10 @@ function distTo(a, b) { // ruutuina, reunasta
   const [ax, ay] = center(a);
   if (b.kind === 'b') {
     const d = distRect(ax, ay, b) / TILE;
-    return a.kind === 'b' ? Math.max(0, d - BT[a.t].s / 2) : d;
+    return a.kind === 'b' ? Math.max(0, d - Math.min(...bdim(a)) / 2) : d;
   }
   const d = Math.hypot(b.x - ax, b.y - ay) / TILE - 0.35;
-  return a.kind === 'b' ? Math.max(0, d - BT[a.t].s / 2) : d;
+  return a.kind === 'b' ? Math.max(0, d - Math.min(...bdim(a)) / 2) : d;
 }
 
 function recount(S) {
@@ -474,12 +477,14 @@ function orderMove(S, u, x, y) {
   else pathTo(S, u, tx, ty, tx, ty, 1, null);
 }
 function own(S, o, ids) { return (ids || []).map(id => S.ents.get(id)).filter(e => e && e.kind === 'u' && e.o === o); }
-function canPlace(S, t, tx, ty) {
-  const s = BT[t].s;
-  for (let y = ty; y < ty + s; y++) for (let x = tx; x < tx + s; x++) {
+// o annettuna: portin saa rakentaa oman aidan päälle (aita korvataan portilla)
+function canPlace(S, t, tx, ty, rot, o) {
+  const [w, h] = dims(t, rot);
+  for (let y = ty; y < ty + h; y++) for (let x = tx; x < tx + w; x++) {
     if (!inb(x, y)) return false;
     const i = y * MW + x;
-    if (S.terr[i] === 1 || S.terr[i] === 3 || S.rt[i] !== 0 || S.occ[i] !== 0) return false;
+    if (S.terr[i] === 1 || S.terr[i] === 3 || S.rt[i] !== 0) return false;
+    if (S.occ[i] !== 0) { const f = S.ents.get(S.occ[i]); if (!(BT[t].gate && o !== undefined && f && f.t === 'fence' && team(f.o) === team(o))) return false; }
   }
   return true;
 }
@@ -525,7 +530,7 @@ function applyCmd(S, o, c) {
         else if (u.t === 'vil' && b.t !== 'camp' && b.hp < maxHp(S, b)) { u.ord = { k: 'repair', id: b.id }; reset(u); }
         else if (u.t === 'vil' && b.t === 'farm') { u.ord = { k: 'farm', id: b.id }; reset(u); }
         else if (u.t === 'vil' && BT[b.t].drop && u.ca > 0) { u.ord = { k: 'drop', ret: null }; reset(u); }
-        else orderMove(S, u, bx + (Math.random() - 0.5) * 20, by + BT[b.t].s * TILE / 2 + 16);
+        else orderMove(S, u, bx + (Math.random() - 0.5) * 20, by + bdim(b)[1] * TILE / 2 + 16);
       });
       break;
     }
@@ -533,14 +538,19 @@ function applyCmd(S, o, c) {
       const d = BT[c.t]; if (!d || !d.bt) return;
       const vils = own(S, o, c.ids).filter(u => u.t === 'vil');
       if (!vils.length) return;
-      if (!canPlace(S, c.t, c.tx | 0, c.ty | 0)) { msg(S, '🚫 Siihen ei voi rakentaa', o); return; }
+      const rot = d.gate && c.rot ? 1 : 0;
+      if (!canPlace(S, c.t, c.tx | 0, c.ty | 0, rot, o)) { msg(S, '🚫 Siihen ei voi rakentaa', o); return; }
       if (!canAfford(P.res, d.cost)) { msg(S, '😕 Ei tarpeeksi tavaraa: ' + d.n + ' maksaa ' + costTxt(d.cost), o); return; }
       for (const k in d.cost) P.res[k] -= d.cost[k];
-      const b = addBld(S, c.t, o, c.tx | 0, c.ty | 0, false);
+      if (d.gate) { // portti korvaa alla olevat aidan osat
+        const [gw, gh] = dims(c.t, rot);
+        for (let y = c.ty | 0; y < (c.ty | 0) + gh; y++) for (let x = c.tx | 0; x < (c.tx | 0) + gw; x++) { const f = S.ents.get(S.occ[y * MW + x]); if (f && f.t === 'fence') { S.ents.delete(f.id); markBld(S, f, false); } }
+      }
+      const b = addBld(S, c.t, o, c.tx | 0, c.ty | 0, false, rot);
       for (const e of S.ents.values()) {
         if (e.kind !== 'u') continue;
         const tx = Math.floor(e.x / TILE), ty = Math.floor(e.y / TILE);
-        if (S.blk[ty * MW + tx]) { const [fx_, fy] = freeTileNear(S, b.tx, b.ty, b.tx + d.s - 1, b.ty + d.s - 1); e.x = (fx_ + 0.5) * TILE; e.y = (fy + 0.5) * TILE; reset(e); }
+        if (S.blk[ty * MW + tx] || (S.gate[ty * MW + tx] && e.o === BAN)) { const [bw2, bh2] = bdim(b); const [fx_, fy] = freeTileNear(S, b.tx, b.ty, b.tx + bw2 - 1, b.ty + bh2 - 1); e.x = (fx_ + 0.5) * TILE; e.y = (fy + 0.5) * TILE; reset(e); }
       }
       vils.forEach(u => { u.ord = { k: 'build', id: b.id }; reset(u); });
       break;
@@ -637,7 +647,7 @@ function kill(S, e) {
   S.ents.delete(e.id);
   if (e.kind === 'b') {
     markBld(S, e, false);
-    if (e.t === 'fence') { if (S.time - (S.fenceMsgT || -99) > 15) { S.fenceMsgT = S.time; msg(S, '🚧 Rosvot rikkovat aitaa!', e.o, { snd: 'alert', x: (e.tx + .5) * TILE, y: (e.ty + .5) * TILE }); } }
+    if (e.t === 'fence') { if (S.time - (S.fenceMsgT || -99) > 15) { S.fenceMsgT = S.time; msg(S, '⚠️ Rosvot rikkovat aitaa!', e.o, { snd: 'alert', x: (e.tx + .5) * TILE, y: (e.ty + .5) * TILE }); } }
     else if (e.t === 'camp') msg(S, '🏴 Rosvoleiri tuhottu! Hienoa!', -1, { snd: 'done' });
     else if (e.o !== BAN) msg(S, '💥 ' + (S.pl[e.o] ? S.pl[e.o].name + ': ' : '') + BT[e.t].n + ' tuhoutui', -1, { snd: 'alert' });
   }
@@ -709,7 +719,7 @@ function updUnit(S, u, dt) {
       u.act = 1;
       if (u.rp <= 0) {
         u.rp = 0.8 + Math.random() * 0.4;
-        if (t.kind === 'b') { const s = BT[t.t].s; pathTo(S, u, t.tx, t.ty, t.tx + s - 1, t.ty + s - 1, d.ranged ? Math.max(1, Math.floor(d.rng - 0.5)) : 1, null); }
+        if (t.kind === 'b') { const [w, h] = bdim(t); pathTo(S, u, t.tx, t.ty, t.tx + w - 1, t.ty + h - 1, d.ranged ? Math.max(1, Math.floor(d.rng - 0.5)) : 1, null); }
         else { const tx = Math.floor(t.x / TILE), ty = Math.floor(t.y / TILE); pathTo(S, u, tx, ty, tx, ty, d.ranged ? Math.max(0, Math.floor(d.rng - 1)) : 0, null); }
       }
       if (u.path && u.pi < u.path.length) stepMove(S, u, dt);
@@ -771,7 +781,7 @@ function updUnit(S, u, dt) {
         u.ord = o.ret || { k: 'idle' }; reset(u); break;
       }
       u.act = 5;
-      if ((!u.path || u.pi >= u.path.length || o.bid !== b.id) && u.rp <= 0) { u.rp = 1; o.bid = b.id; const s = BT[b.t].s; pathTo(S, u, b.tx, b.ty, b.tx + s - 1, b.ty + s - 1, 1, null); }
+      if ((!u.path || u.pi >= u.path.length || o.bid !== b.id) && u.rp <= 0) { u.rp = 1; o.bid = b.id; const [w, h] = bdim(b); pathTo(S, u, b.tx, b.ty, b.tx + w - 1, b.ty + h - 1, 1, null); }
       stepMove(S, u, dt);
       break;
     }
@@ -793,7 +803,7 @@ function updUnit(S, u, dt) {
         break;
       }
       u.act = 1;
-      if ((!u.path || u.pi >= u.path.length) && u.rp <= 0) { u.rp = 1; const s2 = BT[b.t].s; pathTo(S, u, b.tx, b.ty, b.tx + s2 - 1, b.ty + s2 - 1, 1, null); }
+      if ((!u.path || u.pi >= u.path.length) && u.rp <= 0) { u.rp = 1; const [w, h] = bdim(b); pathTo(S, u, b.tx, b.ty, b.tx + w - 1, b.ty + h - 1, 1, null); }
       stepMove(S, u, dt);
       break;
     }
@@ -820,7 +830,7 @@ function updUnit(S, u, dt) {
         break;
       }
       u.act = 1;
-      if ((!u.path || u.pi >= u.path.length) && u.rp <= 0) { u.rp = 1; const s = BT[b.t].s; pathTo(S, u, b.tx, b.ty, b.tx + s - 1, b.ty + s - 1, 1, null); }
+      if ((!u.path || u.pi >= u.path.length) && u.rp <= 0) { u.rp = 1; const [w, h] = bdim(b); pathTo(S, u, b.tx, b.ty, b.tx + w - 1, b.ty + h - 1, 1, null); }
       stepMove(S, u, dt);
       break;
     }
@@ -958,14 +968,14 @@ function makeSnap(S, fxs, ms) {
   const e = [];
   for (const x of S.ents.values()) {
     if (x.kind === 'u') e.push([x.id, TIDX[x.t], x.o, Math.round(x.x), Math.round(x.y), Math.ceil(x.hp), x.act | 0, x.ct ? 'wfg'.indexOf(x.ct) + 1 : 0, x.ca | 0, x.dir]);
-    else e.push([x.id, TIDX[x.t], x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 1 : 0, Math.round(x.prog * 100), x.q.map(t => TIDX[t]), Math.round(x.qp * 100), x.blocked ? 1 : 0]);
+    else e.push([x.id, TIDX[x.t], x.o, x.tx, x.ty, Math.ceil(x.hp), x.done ? 1 : 0, Math.round(x.prog * 100), x.q.map(t => TIDX[t]), Math.round(x.qp * 100), x.blocked ? 1 : 0, x.rot | 0]);
   }
   const s = { t: 's', tm: Math.round(S.time * 10) / 10, pl: S.pl.map(p => [Math.floor(p.res.w), Math.floor(p.res.f), Math.floor(p.res.g), p.pop, p.cap, p.name]),
     e, r: [...S.rdirty].map(i => [i, S.rt[i]]), fx: fxs, m: ms, w: [S.wave.n, Math.round(S.wave.next)], st: S.status, pz: S.paused ? 1 : 0 };
   return s;
 }
 
-if (false) module.exports = { markBld, addBld, newUnit, newGame, step, applyCmd, makeSnap, genMap, TYPES, UT, BT, TILE, MW, MH, BASES, CAMPS, canPlace, maxHp, DIFF, MAPS };
+if (false) module.exports = { dims, bdim, markBld, addBld, newUnit, newGame, step, applyCmd, makeSnap, genMap, TYPES, UT, BT, TILE, MW, MH, BASES, CAMPS, canPlace, maxHp, DIFF, MAPS };
 
 'use strict';
 // ================= PIIRTÄMINEN =================
@@ -1180,7 +1190,7 @@ function house(g, s, big, col, dark, t, seed) {
 }
 
 function drawBld(g, b, t, selected) {
-  const d = BT[b.t], s = d.s * TILE, x = b.tx * TILE, y = b.ty * TILE;
+  const d = BT[b.t], s = d.s * TILE, x = b.tx * TILE, y = b.ty * TILE, [bw, bh] = bdim(b);
   const col = PCOL[b.o], dark = PCOL_D[b.o];
   g.save(); g.translate(x, y);
   if (b.t !== 'farm' && !d.wall) ell(g, s / 2 + 7, s - 3, s / 2 + 3, 7, 'rgba(0,0,0,.28)');
@@ -1238,7 +1248,7 @@ function drawBld(g, b, t, selected) {
       g.fillStyle = '#2a2a2a'; g.fillRect(30, 28, 4, 10); sh(g, [27, 60, 27, 50, 32, 46, 37, 50, 37, 60], '#4a3020');
       break;
     case 'fence': drawFence(g, b); break;
-    case 'gate': drawGate(g, b, col, dark); break;
+    case 'gate': drawGate(g, b, col, dark, t); break;
     case 'camp':
       circ(g, 48, 52, 42, '#5e4e3a'); circ(g, 48, 52, 36, '#6d5b44');
       sh(g, [10, 70, 26, 38, 26, 70], '#8a3428'); sh(g, [26, 38, 42, 70, 26, 70], '#5e1f18');
@@ -1251,7 +1261,7 @@ function drawBld(g, b, t, selected) {
       break;
   }
   g.globalAlpha = 1;
-  if (!b.done && d.s === 1) { rr(g, 3, 24, 26, 6, 3, 'rgba(0,0,0,.6)'); rr(g, 4, 25, 24 * b.prog, 4, 2, '#7bd389'); }
+  if (!b.done && d.wall) { rr(g, 3, bh * TILE - 8, bw * TILE - 6, 6, 3, 'rgba(0,0,0,.6)'); rr(g, 4, bh * TILE - 7, (bw * TILE - 8) * b.prog, 4, 2, '#7bd389'); }
   else if (!b.done) {
     g.strokeStyle = '#6b4423'; g.lineWidth = 2;
     for (let k = 8; k < s; k += 14) { g.beginPath(); g.moveTo(k, 6); g.lineTo(k, s - 4); g.stroke(); }
@@ -1259,7 +1269,7 @@ function drawBld(g, b, t, selected) {
     rr(g, 6, s / 2 - 6, s - 12, 12, 4, 'rgba(0,0,0,.6)'); rr(g, 8, s / 2 - 4, (s - 16) * b.prog, 8, 3, '#7bd389');
     g.font = 'bold 9px sans-serif'; g.fillStyle = '#fff'; g.textAlign = 'center'; g.fillText(Math.floor(b.prog * 100) + ' %', s / 2, s / 2 - 9);
   }
-  if (selected) { g.strokeStyle = '#ffe14d'; g.lineWidth = 2.5; g.setLineDash([6, 4]); g.strokeRect(1, 1, s - 2, s - 2); g.setLineDash([]); }
+  if (selected) { g.strokeStyle = '#ffe14d'; g.lineWidth = 2.5; g.setLineDash([6, 4]); g.strokeRect(1, 1, bw * TILE - 2, bh * TILE - 2); g.setLineDash([]); }
   g.restore();
 }
 
@@ -1271,33 +1281,59 @@ function wallLink(b, dx, dy) {
   return BT[n.t].wall ? 1 : 2;
 }
 const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+// Viikinkipaalutus: teroitettuja hirsiä keskeltä kohti jokaista liitettyä naapuria
+function pole(g, x, yb, h, seed, w = 6.2) {
+  const top = yb - h;
+  g.fillStyle = 'rgba(0,0,0,.22)'; g.fillRect(x - w / 2 + 2, yb - 3, w + 1, 5);
+  poly(g, [x - w / 2, yb, x - w / 2, top + 5, x, top, x + w / 2, top + 5, x + w / 2, yb], lgrad(g, x - w / 2, 0, x + w / 2, 0, '#e0cfae', '#8c7350'));
+  g.lineWidth = .9; g.strokeStyle = OL; g.stroke();
+  g.strokeStyle = 'rgba(90,70,40,.4)'; g.lineWidth = .8; g.beginPath(); g.moveTo(x - 0.8 + (seed % 3) * .4, top + 7); g.lineTo(x - 0.4, yb - 2); g.stroke();
+  g.fillStyle = '#5b3e22'; g.fillRect(x - w / 2, yb - 9, w, 2);
+}
 function drawFence(g, b) {
   const L = DIRS8.filter(([dx, dy]) => wallLink(b, dx, dy) && (!dx || !dy || (!wallLink(b, dx, 0) && !wallLink(b, 0, dy))));
-  const ends = L.length ? L.map(([dx, dy]) => [16 + dx * 16, 16 + dy * 16]) : [[4, 16], [28, 16]];
-  const rail = (yo, w, c) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = 'round'; g.beginPath(); for (const [ex, ey] of ends) { g.moveTo(16, 16 + yo); g.lineTo(ex, ey + yo); } g.stroke(); };
-  rail(4, 4, 'rgba(0,0,0,.22)'); // varjo
-  for (const yo of [-8, -2]) { rail(yo, 4.5, '#4e3218'); rail(yo, 2.4, '#b07a44'); }
-  // tolppa
-  g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(16, 14, 5, 7);
-  sh(g, [12.5, 18, 12.5, 2, 16, -1, 19.5, 2, 19.5, 18], lgrad(g, 12, 0, 20, 0, '#b78251', '#6e4523'));
-  g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(13.5, 3, 1.2, 14);
+  const segs = L.length ? L : [[1, 0], [-1, 0]];
+  const pts = [[16, 22]];
+  for (const [dx, dy] of segs) { const len = dx && dy ? 22.6 : 16, n = Math.round(len / 5.4); for (let k = 1; k <= n; k++) pts.push([16 + dx * 16 * k / n, 22 + dy * 16 * k / n]); }
+  pts.sort((p, q) => p[1] - q[1] || p[0] - q[0]);
+  // pystysuunnassa hirret näkyvät tiiviinä rivinä ylhäältä päin: lyhyempiä ja leveämpiä, hieman sivuttain limittäin
+  const vert = !segs.some(([dx]) => dx);
+  for (const [px, py] of pts) { const sd = Math.round((b.tx * TILE + px) * 7 + (b.ty * TILE + py) * 13); if (vert) pole(g, px + ((sd % 3) - 1) * 1.6, py, 15 + (sd % 4), sd, 8.5); else pole(g, px, py, 23 + (sd % 5), sd); }
 }
-function drawGate(g, b, col, dark) {
-  const horiz = wallLink(b, -1, 0) || wallLink(b, 1, 0) || !(wallLink(b, 0, -1) || wallLink(b, 0, 1));
-  // portti aukeaa, kun oma ukko on lähellä
-  let open = false; const cx = (b.tx + .5) * TILE, cy = (b.ty + .5) * TILE;
-  for (const e of V.ents.values()) if (e.kind === 'u' && team(e.o) === team(b.o) && Math.abs(e.x - cx) < 30 && Math.abs(e.y - cy) < 30) { open = true; break; }
-  const pillar = (x, y) => { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(x + 2, y + 4, 7, 16); sh(g, [x, y + 18, x, y, x + 7, y, x + 7, y + 18], lgrad(g, x, 0, x + 7, 0, '#d0ccc4', '#86817a')); sh(g, [x - 1, y + 1, x - 1, y - 3, x + 8, y - 3, x + 8, y + 1], '#a9a49c', 1); };
-  if (horiz) {
-    pillar(-1, 2); pillar(26, 2);
-    if (open) { sh(g, [6, 18, 6, 6, 9, 4, 9, 16], '#8b5a2b'); sh(g, [26, 18, 26, 6, 23, 4, 23, 16], '#8b5a2b'); }
-    else { sh(g, [6, 18, 6, 5, 26, 5, 26, 18], lgrad(g, 0, 5, 0, 18, '#b07a44', '#7a4e26')); g.fillStyle = 'rgba(60,35,15,.45)'; for (let k = 1; k < 5; k++) g.fillRect(6 + k * 4, 5, 1, 13); g.fillStyle = '#3b2a1a'; g.fillRect(6, 10, 20, 2); }
-    sh(g, [-1, -3, 33, -3, 33, 1, -1, 1], dark, 1); g.fillStyle = col; g.fillRect(12, -3, 8, 8);
-  } else {
-    pillar(12.5, -4); pillar(12.5, 22);
-    if (open) { sh(g, [13, 14, 19, 14, 19, 17, 13, 17], '#8b5a2b'); }
-    else { sh(g, [12, 14, 20, 14, 20, 28, 12, 28], lgrad(g, 12, 0, 20, 0, '#b07a44', '#7a4e26')); g.fillStyle = 'rgba(60,35,15,.45)'; g.fillRect(15.5, 14, 1, 14); }
-    g.fillStyle = col; g.fillRect(13, -6, 6, 5);
+// Porttitorni (2 ruutua): paksut pylväät, katto lohikäärmepäineen, lippu ja kaksi ovea
+function drawGate(g, b, col, dark, t) {
+  const [cx, cy] = center(b);
+  let near = false;
+  for (const e of V.ents.values()) if (e.kind === 'u' && team(e.o) === team(b.o) && Math.abs(e.x - cx) < 46 && Math.abs(e.y - cy) < 46) { near = true; break; }
+  const now = performance.now(), dt = Math.min(.1, (now - (b._ot || now)) / 1000); b._ot = now;
+  b._op = Math.max(0, Math.min(1, (b._op || 0) + (near && b.done ? 1 : -1) * dt * 2.4));
+  const op = b._op;
+  const flag = (fx, fy) => { g.strokeStyle = '#4a3a2a'; g.lineWidth = 2; g.beginPath(); g.moveTo(fx, fy); g.lineTo(fx, fy - 18); g.stroke(); g.beginPath(); g.moveTo(fx, fy - 18); for (let i = 0; i <= 8; i++) g.lineTo(fx + i * 2.1, fy - 18 + Math.sin(t * 5 - i * .7) * 2); for (let i = 8; i >= 0; i--) g.lineTo(fx + i * 2.1, fy - 10 + Math.sin(t * 5 - i * .7) * 2); g.closePath(); g.fillStyle = col; g.fill(); g.lineWidth = 1; g.strokeStyle = OL; g.stroke(); };
+  const post = (x0, y0, w, h) => { g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x0 + 3, y0 + h - 6, w + 2, 8); sh(g, [x0, y0, x0 + w, y0, x0 + w, y0 + h, x0, y0 + h], lgrad(g, x0, 0, x0 + w, 0, '#cdb48c', '#7f6442')); };
+  if (!b.rot) { // vaakaportti 64×32
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(-2, 24, 70, 10);
+    post(-4, -8, 12, 34); post(56, -8, 12, 34);
+    g.fillStyle = '#2a1f14'; g.fillRect(8, 4, 48, 22);
+    const dw = 24;
+    for (const [x0, s] of [[8, 1], [56, -1]]) {
+      const w = dw * (.22 + .78 * (1 - op)), lift = op * 8;
+      sh(g, [x0, 26, x0 + s * w, 26 - lift, x0 + s * w, 4 - lift, x0, 4], lgrad(g, Math.min(x0, x0 + s * dw), 0, Math.max(x0, x0 + s * dw), 0, '#b48a58', '#7a5530'), 1);
+      g.fillStyle = '#3b2a1a'; g.fillRect(Math.min(x0, x0 + s * w), 10 - lift * .5, w, 2.5); g.fillRect(Math.min(x0, x0 + s * w), 20 - lift * .5, w, 2.5);
+    }
+    sh(g, [-8, -4, 32, -20, 72, -4, 72, 2, -8, 2], lgrad(g, 0, -20, 0, 2, '#8a6a42', '#5b4020'));
+    g.strokeStyle = 'rgba(40,25,10,.5)'; g.lineWidth = 1; for (let k = 0; k < 8; k++) { g.beginPath(); g.moveTo(-6 + k * 10, 1); g.lineTo(-6 + k * 10, -5 - Math.min(k, 7 - k) * 3.2); g.stroke(); }
+    for (const [x, s] of [[-8, -1], [72, 1]]) { g.strokeStyle = '#5b4020'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(x, -4); g.quadraticCurveTo(x + s * 6, -14, x + s * 2, -18); g.stroke(); }
+    flag(32, -20);
+  } else { // pystyportti 32×64: katto pitkittäin, pylväät päissä, ovet kulkuaukon reunoilla
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(6, 6, 34, 62);
+    const dl = 22 * (1 - op);
+    for (const xx of [-9, 33]) { g.fillStyle = '#2a1f14'; g.fillRect(xx, 10, 8, 44); sh(g, [xx, 10, xx + 8, 10, xx + 8, 10 + dl, xx, 10 + dl], lgrad(g, xx, 0, xx + 8, 0, '#b48a58', '#7a5530'), 1); sh(g, [xx, 54 - dl, xx + 8, 54 - dl, xx + 8, 54, xx, 54], lgrad(g, xx, 0, xx + 8, 0, '#b48a58', '#7a5530'), 1); }
+    sh(g, [-4, 2, 16, -8, 16, 62, -4, 58], lgrad(g, -4, 0, 16, 0, '#a07c4e', '#7a5a34'));
+    sh(g, [16, -8, 36, 2, 36, 58, 16, 62], lgrad(g, 16, 0, 36, 0, '#6e5030', '#4e3418'));
+    g.strokeStyle = 'rgba(40,25,10,.45)'; g.lineWidth = 1; for (let k = 1; k < 7; k++) { g.beginPath(); g.moveTo(-3, 2 + k * 8); g.lineTo(16, -8 + k * 9.6); g.lineTo(35, 2 + k * 8); g.stroke(); }
+    post(9, -14, 14, 14); post(9, 58, 14, 12);
+    for (const [y, s2] of [[-8, -1], [62, 1]]) { g.strokeStyle = '#5b4020'; g.lineWidth = 3; g.lineCap = 'round'; g.beginPath(); g.moveTo(16, y); g.quadraticCurveTo(23, y + s2 * 8, 19, y + s2 * 12); g.stroke(); }
+    flag(16, -12);
   }
 }
 
@@ -1665,7 +1701,7 @@ function applySnap(s) {
       const [cx, cy] = rpos(x, now); x.px = cx; x.py = cy;
       x.x = a[3]; x.y = a[4]; x.hp = a[5]; x.act = a[6]; x.ct = a[7] ? 'wfg'[a[7] - 1] : null; x.ca = a[8]; x.dir = a[9];
     } else {
-      x.tx = a[3]; x.ty = a[4]; x.hp = a[5]; x.done = !!a[6]; x.prog = a[7] / 100; x.q = (a[8] || []).map(i => TYPES[i]); x.qp = a[9] / 100; x.blocked = !!a[10];
+      x.tx = a[3]; x.ty = a[4]; x.hp = a[5]; x.done = !!a[6]; x.prog = a[7] / 100; x.q = (a[8] || []).map(i => TYPES[i]); x.qp = a[9] / 100; x.blocked = !!a[10]; x.rot = a[11] | 0;
     }
     seen.add(id);
   }
@@ -1780,7 +1816,7 @@ function computeVis() {
     if (team(e.o) !== 0) continue;
     let cx, cy, r;
     if (e.kind === 'u') { cx = e.x / TILE; cy = e.y / TILE; r = UT[e.t].sight; }
-    else { const s = BT[e.t].s; cx = e.tx + s / 2; cy = e.ty + s / 2; r = e.done ? BT[e.t].sight + s / 2 : 2; }
+    else { const [w, h] = bdim(e); cx = e.tx + w / 2; cy = e.ty + h / 2; r = e.done ? BT[e.t].sight + Math.max(w, h) / 2 : 2; }
     const r2 = r * r;
     for (let y = Math.max(0, Math.floor(cy - r)); y <= Math.min(MH - 1, Math.floor(cy + r)); y++)
       for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(MW - 1, Math.floor(cx + r)); x++) {
@@ -1837,7 +1873,7 @@ function drawFrame() {
   }
   const x0 = Math.max(0, Math.floor(cam.x / TILE) - 1), x1 = Math.min(MW - 1, Math.ceil((cam.x + W / z) / TILE) + 1);
   const y0 = Math.max(0, Math.floor(cam.y / TILE) - 1), y1 = Math.min(MH - 1, Math.ceil((cam.y + H / z) / TILE) + 2);
-  const inView = b => { const s = BT[b.t].s; return b.tx + s >= x0 && b.tx <= x1 && b.ty + s >= y0 && b.ty <= y1; };
+  const inView = b => { const [w, h] = bdim(b); return b.tx + w >= x0 && b.tx <= x1 && b.ty + h >= y0 && b.ty <= y1; };
   const selSet = new Set(sel);
   const blds = [], units = [];
   for (const e of V.ents.values()) {
@@ -1867,9 +1903,9 @@ function drawFrame() {
   }
   // HP-palkit
   for (const [e, p] of units) { const f = e.hp / UT[e.t].hp; if (selSet.has(e.id) || f < 0.999) hpBar(ctx, p[0], p[1] - (UT[e.t].horse ? 30 : 21), 18, f); }
-  for (const b of blds) { const f = b.hp / maxHp(V, b); if ((selSet.has(b.id) || f < 0.999) && b.done) hpBar(ctx, (b.tx + BT[b.t].s / 2) * TILE, b.ty * TILE - 6, BT[b.t].s * TILE * 0.6, f); }
+  for (const b of blds) { const f = b.hp / maxHp(V, b); if ((selSet.has(b.id) || f < 0.999) && b.done) { const [w] = bdim(b); hpBar(ctx, (b.tx + w / 2) * TILE, b.ty * TILE - 6, Math.max(24, w * TILE * 0.6), f); } }
   for (const b of blds) if (b.kind === 'b' && b.q && b.q.length && b.o === me) {
-    const s = BT[b.t].s; ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(b.tx * TILE + 4, (b.ty + s) * TILE - 12, s * TILE - 8, 6);
+    const s = bdim(b)[0]; ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(b.tx * TILE + 4, (b.ty + s) * TILE - 12, s * TILE - 8, 6);
     ctx.fillStyle = b.blocked ? '#ff9f43' : '#5ac8fa'; ctx.fillRect(b.tx * TILE + 5, (b.ty + s) * TILE - 11, (s * TILE - 10) * b.qp, 4);
   }
   // rakennuspaikan haamu
@@ -1882,10 +1918,11 @@ function drawFrame() {
   } else if (placing) {
     const d = BT[placing.t], ok = placeOk();
     ctx.fillStyle = ok ? 'rgba(80,220,120,.35)' : 'rgba(255,70,70,.4)';
-    ctx.fillRect(placing.tx * TILE, placing.ty * TILE, d.s * TILE, d.s * TILE);
-    ctx.strokeStyle = ok ? '#4cd964' : '#ff3b30'; ctx.lineWidth = 2; ctx.strokeRect(placing.tx * TILE, placing.ty * TILE, d.s * TILE, d.s * TILE);
+    const [pw, ph] = dims(placing.t, placing.rot);
+    ctx.fillRect(placing.tx * TILE, placing.ty * TILE, pw * TILE, ph * TILE);
+    ctx.strokeStyle = ok ? '#4cd964' : '#ff3b30'; ctx.lineWidth = 2; ctx.strokeRect(placing.tx * TILE, placing.ty * TILE, pw * TILE, ph * TILE);
     ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
-    ctx.fillText(d.n, (placing.tx + d.s / 2) * TILE, (placing.ty + d.s / 2) * TILE + 4);
+    ctx.fillText(d.n, (placing.tx + pw / 2) * TILE, (placing.ty + ph / 2) * TILE + 4);
   }
   // nuolet
   FX = FX.filter(f => now - f.t < 350);
@@ -1929,7 +1966,7 @@ function drawMini() {
   const put = (x, y, c) => { if (!inb(x, y)) return; const i = (y * MW + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; };
   for (const e of V.ents.values()) {
     if (!visibleEnt(e)) continue;
-    if (e.kind === 'b') { const s = BT[e.t].s; for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) put(e.tx + x, e.ty + y, e.o === BAN ? [20, 20, 20] : cols[e.o]); }
+    if (e.kind === 'b') { const [w, h] = bdim(e); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) put(e.tx + x, e.ty + y, e.o === BAN ? [20, 20, 20] : cols[e.o]); }
     else put(Math.floor(e.x / TILE), Math.floor(e.y / TILE), cols[e.o]);
   }
   drawMini.c.getContext('2d').putImageData(drawMini.img, 0, 0);
@@ -2006,8 +2043,8 @@ function pick(wx, wy) {
   // napautus selvästi rakennuksen sisällä valitsee rakennuksen, vaikka vieressä seisoisi ukko (pelloilla ukot voittavat)
   for (const e of V.ents.values()) {
     if (e.kind !== 'b' || e.t === 'farm' || !visibleEnt(e)) continue;
-    const s = BT[e.t].s, m = 7;
-    if (wx >= e.tx * TILE + m && wx < (e.tx + s) * TILE - m && wy >= e.ty * TILE && wy < (e.ty + s) * TILE - m) return e;
+    const [w, h] = bdim(e), m = w === 1 || h === 1 ? 2 : 7;
+    if (wx >= e.tx * TILE + m && wx < (e.tx + w) * TILE - m && wy >= e.ty * TILE && wy < (e.ty + h) * TILE - m) return e;
   }
   for (const e of V.ents.values()) {
     if (e.kind !== 'u' || !visibleEnt(e)) continue;
@@ -2017,8 +2054,8 @@ function pick(wx, wy) {
   if (bu) return bu;
   for (const e of V.ents.values()) {
     if (e.kind !== 'b' || !visibleEnt(e)) continue;
-    const s = BT[e.t].s;
-    if (wx >= e.tx * TILE && wx < (e.tx + s) * TILE && wy >= e.ty * TILE - 8 && wy < (e.ty + s) * TILE) return e;
+    const [w, h] = bdim(e);
+    if (wx >= e.tx * TILE && wx < (e.tx + w) * TILE && wy >= e.ty * TILE - 8 && wy < (e.ty + h) * TILE) return e;
   }
   return null;
 }
@@ -2030,8 +2067,9 @@ function onTap(sx, sy) {
   const tx = Math.floor(wx / TILE), ty = Math.floor(wy / TILE);
   if (placing) {
     if (placing.t === 'fence') { if (!placing.a) placing.a = [tx, ty]; else placing.b = [tx, ty]; panelSig = ''; updatePanel(); return; }
-    const s = BT[placing.t].s;
-    placing.tx = Math.round(wx / TILE - s / 2); placing.ty = Math.round(wy / TILE - s / 2);
+    if (BT[placing.t].gate) { placeGateAt(tx, ty); panelSig = ''; updatePanel(); return; }
+    const [pw, ph] = dims(placing.t, placing.rot);
+    placing.tx = Math.round(wx / TILE - pw / 2); placing.ty = Math.round(wy / TILE - ph / 2);
     panelSig = ''; updatePanel(); return;
   }
   const hit = pick(wx, wy), mine = myUnits(), ids = mine.map(u => u.id), now = performance.now();
@@ -2051,7 +2089,7 @@ function onTap(sx, sy) {
     if (team(hit.o) === team(me) && mine.length) {
       const vils = mine.filter(u => u.t === 'vil');
       if (vils.length && (!hit.done || hit.t === 'farm' || (hit.t !== 'camp' && hit.hp < maxHp(V, hit) * 0.75))) {
-        sendCmd({ c: 'help', ids, id: hit.id }); const [cx, cy] = [(hit.tx + BT[hit.t].s / 2) * TILE, (hit.ty + BT[hit.t].s / 2) * TILE]; mark(cx, cy, '#4cd964'); return;
+        sendCmd({ c: 'help', ids, id: hit.id }); const [cx, cy] = center(hit); mark(cx, cy, '#4cd964'); return;
       }
     }
     if (team(hit.o) !== team(me) && mine.length) { sendCmd({ c: 'atk', ids, id: hit.id }); mark(wx, wy, '#ff3b30'); return; }
@@ -2087,13 +2125,35 @@ function fenceTiles() {
   }
   return out.slice(0, 20).filter(([x, y]) => inb(x, y));
 }
+// Portti asettuu napautetun kohdan aitaan: kokeillaan vaaka- ja pystyasentoa napautetun ruudun ympärillä
+// ja valitaan se, joka peittää eniten aitaa ja jatkaa aidan linjaa
+function placeGateAt(ax, ay) {
+  const isW = (x, y) => inb(x, y) && V.wall[y * MW + x] && V.ents.get(V.occ[y * MW + x])?.t === 'fence';
+  const cands = [];
+  for (const rot of placing.manual ? [placing.rot] : [0, 1]) for (const k of [0, 1]) {
+    const tx = rot ? ax : ax - k, ty = rot ? ay - k : ay, [w, h] = dims('gate', rot);
+    let sc = 0;
+    for (let y = ty; y < ty + h; y++) for (let x = tx; x < tx + w; x++) if (isW(x, y)) sc += 2;
+    if (rot) { if (isW(tx, ty - 1)) sc++; if (isW(tx, ty + 2)) sc++; } else { if (isW(tx - 1, ty)) sc++; if (isW(tx + 2, ty)) sc++; }
+    if (canPlace(V, 'gate', tx, ty, rot, me)) sc += 0.5;
+    cands.push([sc, rot, tx, ty]);
+  }
+  cands.sort((p, q) => q[0] - p[0]);
+  const [, rot, tx, ty] = cands[0];
+  placing.rot = rot; placing.tx = tx; placing.ty = ty;
+}
+// Omat kuvakkeet aidalle ja portille (viikinkipaalutus)
+const ICONS = {
+  fence: `<svg viewBox="0 0 40 40" width="30" height="30"><g stroke="#3a2a10" stroke-width="1.3" fill="#cdb48c">${[0, 1, 2, 3, 4].map(k => `<path d="M${3 + k * 7} 36V12l3.5-6 3.5 6v24z"/>`).join('')}</g><rect x="3" y="24" width="35" height="3" fill="#6b4a2a"/></svg>`,
+  gate: `<svg viewBox="0 0 40 40" width="30" height="30"><path d="M2 14L20 4l18 10v4H2z" fill="#7d5a32" stroke="#3a2a10" stroke-width="1.4"/><rect x="5" y="18" width="6" height="18" fill="#a88a5e" stroke="#3a2a10" stroke-width="1.3"/><rect x="29" y="18" width="6" height="18" fill="#a88a5e" stroke="#3a2a10" stroke-width="1.3"/><rect x="11" y="20" width="18" height="16" fill="#2a1f14"/><path d="M11 20l6 3v13l-6 0zM29 20l-6 3v13l6 0z" fill="#b48a58" stroke="#3a2a10" stroke-width="1.2"/><path d="M20 4V0" stroke="#4a3a2a" stroke-width="1.5"/><path d="M20 0h7l-2 2.5 2 2.5h-7z" fill="#2f7df6"/></svg>`,
+};
 function fenceOkTiles() { return fenceTiles().filter(([x, y]) => canPlace(V, 'fence', x, y) && FOG.exp[y * MW + x]); }
 function placeOk() {
   if (!placing) return false;
   if (placing.t === 'fence') return fenceOkTiles().length > 0;
-  const s = BT[placing.t].s;
-  if (!canPlace(V, placing.t, placing.tx, placing.ty)) return false;
-  for (let y = placing.ty; y < placing.ty + s; y++) for (let x = placing.tx; x < placing.tx + s; x++) if (!FOG.exp[y * MW + x]) return false;
+  const [pw, ph] = dims(placing.t, placing.rot);
+  if (!canPlace(V, placing.t, placing.tx, placing.ty, placing.rot, me)) return false;
+  for (let y = placing.ty; y < placing.ty + ph; y++) for (let x = placing.tx; x < placing.tx + pw; x++) if (!FOG.exp[y * MW + x]) return false;
   return true;
 }
 
@@ -2105,7 +2165,7 @@ function quickSelect(t) {
   const list = [...V.ents.values()].filter(e => e.o === me && e.t === t && e.done).sort((a, b) => a.id - b.id);
   if (!list.length) return;
   const b = list[(quickIdx[t] = ((quickIdx[t] ?? -1) + 1)) % list.length];
-  sel = [b.id]; centerOn((b.tx + BT[b.t].s / 2) * TILE, (b.ty + BT[b.t].s / 2) * TILE); panelSig = ''; updatePanel(); beep('click');
+  sel = [b.id]; centerOn(...center(b)); panelSig = ''; updatePanel(); beep('click');
 }
 const ACT_TXT = ['odottaa', 'kävelee', 'kerää', 'rakentaa', 'taistelee', 'vie tavaraa', 'korjaa'];
 function btn(key, html, onClick, cls = '') {
@@ -2120,7 +2180,7 @@ function updatePanel() {
   const info = $('#pinfo'), box = $('#pbtns');
   const ents = sel.map(id => V.ents.get(id));
   let sig;
-  if (placing) sig = 'place:' + placing.t;
+  if (placing) sig = 'place:' + placing.t + ':' + (placing.rot | 0);
   else if (!ents.length) sig = 'none:' + QUICK.filter(t => [...V.ents.values()].some(e => e.o === me && e.t === t && e.done)).join(',');
   else if (ents[0].kind === 'b') sig = 'b:' + ents[0].id + ':' + ents[0].done + ':' + (ents[0].o === me);
   else sig = 'u:' + (ents.every(e => e.o === me) ? 'own' : 'other') + ':' + ents.some(e => e.t === 'vil') + ':' + ents.some(e => e.t !== 'vil') + ':' + (ents.length === 1 ? ents[0].id : 'n');
@@ -2132,7 +2192,7 @@ function updatePanel() {
     let aff = canAfford(P.res, d.cost);
     if (placing.t === 'fence') {
       const n = fenceOkTiles().length, cost = n * d.cost.w; aff = P.res.w >= d.cost.w;
-      info.textContent = !placing.a ? '🚧 Napauta, mistä aita alkaa' : !placing.b ? '🚧 Napauta nyt, mihin aita päättyy (enintään 20 osaa)' : '🚧 ' + n + ' aidan osaa, maksaa ' + cost + '🪵' + (P.res.w < cost ? ' – puu riittää ' + Math.floor(P.res.w / d.cost.w) + ' osaan' : '') + '. Napauta toista loppua tai paina ✅';
+      info.textContent = !placing.a ? 'Napauta, mistä aita alkaa' : !placing.b ? 'Napauta nyt, mihin aita päättyy (enintään 20 osaa)' : n + ' aidan osaa, maksaa ' + cost + '🪵' + (P.res.w < cost ? ' – puu riittää ' + Math.floor(P.res.w / d.cost.w) + ' osaan' : '') + '. Napauta toista loppua tai paina ✅';
     } else
     info.textContent = ok ? '📍 Hyvä paikka! Paina ✅ niin ' + d.n.toLowerCase() + ' rakennetaan.' : '📍 Napauta kartalta paikka: ' + d.e + ' ' + d.n + (aff ? '' : ' (ei varaa: ' + costTxt(d.cost) + ')');
     if (rebuild) {
@@ -2142,9 +2202,10 @@ function updatePanel() {
         const vils = myUnits().filter(u => u.t === 'vil');
         if (!vils.length) { toast('Valitse ensin kyläläinen'); placing = null; return; }
         if (placing.t === 'fence') sendCmd({ c: 'fence', tiles: fenceOkTiles(), ids: vils.map(u => u.id) });
-        else sendCmd({ c: 'build', t: placing.t, tx: placing.tx, ty: placing.ty, ids: vils.map(u => u.id) });
+        else sendCmd({ c: 'build', t: placing.t, tx: placing.tx, ty: placing.ty, rot: placing.rot, ids: vils.map(u => u.id) });
         placing = null; panelSig = ''; updatePanel();
       }, 'green'));
+      if (BT[placing.t].gate) box.append(btn('rot', '<b>↻</b><i>Käännä</i>', () => { const cx = placing.tx, cy = placing.ty; placing.rot = placing.rot ? 0 : 1; placing.manual = true; placeGateAt(cx, cy); panelSig = ''; updatePanel(); }));
       box.append(btn('no', '<b>❌</b><i>Peru</i>', () => { placing = null; panelSig = ''; updatePanel(); }, 'red'));
     }
     box.querySelector('[data-k=ok]').classList.toggle('no', !(ok && aff));
@@ -2206,11 +2267,12 @@ function updatePanel() {
   if (rebuild) {
     box.innerHTML = '';
     if (ownSel && ents.some(e => e.t === 'vil')) {
-      for (const bt of BUILD_LIST) box.append(btn('b_' + bt, '<b>' + BT[bt].e + '</b><i>' + BT[bt].n + '</i><small>' + costTxt(BT[bt].cost) + (bt === 'fence' ? '/osa' : '') + '</small>', () => {
+      for (const bt of BUILD_LIST) box.append(btn('b_' + bt, '<b>' + (ICONS[bt] || BT[bt].e) + '</b><i>' + BT[bt].n + '</i><small>' + costTxt(BT[bt].cost) + (bt === 'fence' ? '/osa' : '') + '</small>', () => {
         if (!canAfford(V.pl[me].res, BT[bt].cost)) { toast('😕 ' + BT[bt].n + ' maksaa ' + costTxt(BT[bt].cost)); return; }
-        const s = BT[bt].s; const [cx, cy] = s2w(W / 2, (H - 110) / 2);
-        placing = { t: bt, tx: Math.round(cx / TILE - s / 2), ty: Math.round(cy / TILE - s / 2) };
-        if (bt === 'fence') { placing.tx = placing.ty = -99; toast('🚧 Napauta aidan alku ja sitten loppu'); }
+        const [pw, ph] = dims(bt, 0); const [cx, cy] = s2w(W / 2, (H - 110) / 2);
+        placing = { t: bt, rot: 0, tx: Math.round(cx / TILE - pw / 2), ty: Math.round(cy / TILE - ph / 2) };
+        if (bt === 'fence') { placing.tx = placing.ty = -99; toast('Napauta aidan alku ja sitten loppu'); }
+        if (bt === 'gate') toast('Napauta kohtaa aidassa – portti voi korvata aidan osia');
         sel = sel.filter(id => { const e = V.ents.get(id); return e && e.t === 'vil'; });
         panelSig = ''; updatePanel();
       }));
@@ -2493,7 +2555,7 @@ function showHelp(inGame) {
   <p>🌲 <b>Kerää:</b> valitse kyläläinen ja napauta puuta 🌲, marjoja 🫐, kultaa 🪙, peltoa 🌾 tai hyppiviä kaloja 🐟 rannassa. Kyläläinen kantaa kerralla 10 ja vie ne kylätaloon tai varastoon.</p>
   <p>📦 <b>Varasto:</b> jos metsä tai kulta on kaukana kylästä, rakenna varasto sen viereen. Silloin kyläläisten ei tarvitse kävellä joka kerta kylätalolle asti, ja tavaraa kertyy paljon nopeammin.</p>
   <p>🔨 <b>Rakenna:</b> valitse kyläläinen → paina rakennusta alhaalta → napauta paikka kartalta → ✅.</p>
-  <p>🚧 <b>Aita ja portti:</b> valitse kyläläinen → Aita → napauta aidan alku ja loppu → ✅. Rosvot joutuvat kiertämään tai rikkomaan aidan. Portista pääsevät vain omat ukot. Aita liittyy torneihin ja muihin rakennuksiin.</p>
+  <p>🪵 <b>Aita ja portti:</b> valitse kyläläinen → Aita → napauta aidan alku ja loppu → ✅. Rosvot joutuvat kiertämään tai rikkomaan aidan. Portista pääsevät vain omat ukot. Aita liittyy torneihin ja muihin rakennuksiin. Portin voi rakentaa valmiin aidan päälle, ja se kääntyy aidan suuntaiseksi (↻ kääntää käsin).</p>
   <p>🔧 <b>Korjaa:</b> jos rosvot rikkovat rakennuksen, valitse kyläläinen ja napauta rakennusta. Korjaaminen maksaa vähän puuta.</p>
   <p>🏰 <b>Kouluta:</b> napauta kylätaloa, kasarmia tai tallia ja paina ukon kuvaa.</p>
   <p>⚔️ <b>Taistele:</b> paina ⚔️-nappia (valitsee kaikki sotilaat) ja napauta rosvoa tai leiriä.</p>
