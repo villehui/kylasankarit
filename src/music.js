@@ -2,7 +2,7 @@
 // ================= MUSIIKKI JA ÄÄNET =================
 // Kaikki äänet syntyvät Web Audiolla koodista: ei äänitiedostoja eikä tekijänoikeusongelmia.
 // Kylässä soi "Kylän aamu" (luuttu, matto, huilu). Kun vihollisia näkyy, kuuluu torvimerkki ja
-// "Rumpujen kutsu" alkaa. Kun taistelu on ohi, palataan pehmeästi kylämusiikkiin.
+// taistelukappale alkaa: Rumpujen kutsu, Viikinkimarssi ja Myrskyrummut vuorottelevat. Kun taistelu on ohi, palataan pehmeästi kylämusiikkiin.
 const Snd = {
   ac: null, master: null, music: null, sfx: null, verb: null, nb: null,
   mode: 2,            // 2 = musiikki ja äänet, 1 = vain äänet, 0 = hiljaa
@@ -30,7 +30,7 @@ function sndSetMode(m) {
   const t = Snd.ac.currentTime;
   Snd.music.gain.setTargetAtTime(m === 2 ? 0.55 : 0, t, 0.2);
   Snd.sfx.gain.setTargetAtTime(m >= 1 ? 1 : 0, t, 0.1);
-  if (m === 2) { if (!Snd.cur) musicPlay(Snd.want); ambience(true); } else { musicStop(0.5); ambience(false); }
+  if (m === 2) { if (!Snd.cur) musicPlay(Snd.want === 'battle' ? (Snd.battleSong || 'battle') : 'calm'); ambience(true); } else { musicStop(0.5); ambience(false); }
 }
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 function noiseSrc() {
@@ -49,6 +49,14 @@ const INS = {
   bass(d, m, t, dur, v = .14) { const AC = Snd.ac, o = AC.createOscillator(), lp = AC.createBiquadFilter(), gn = AC.createGain(); o.type = 'triangle'; o.frequency.value = mtof(m); lp.type = 'lowpass'; lp.frequency.value = 500; env(gn, t, .01, v, dur); o.connect(lp).connect(gn).connect(d); o.start(t); o.stop(t + dur + .1); },
   drum(d, f, t, v = .5, dec = .45) { const AC = Snd.ac, o = AC.createOscillator(), gn = AC.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f * 2.4, t); o.frequency.exponentialRampToValueAtTime(f, t + .12); env(gn, t, .003, v, dec); o.connect(gn).connect(d); o.start(t); o.stop(t + dec + .05); const n = noiseSrc(), bp = AC.createBiquadFilter(), ng = AC.createGain(); bp.type = 'bandpass'; bp.frequency.value = f * 6; env(ng, t, .002, v * .25, .06); n.connect(bp).connect(ng).connect(d); n.start(t); n.stop(t + .1); },
   snare(d, t, v = .14) { const AC = Snd.ac, n = noiseSrc(), hp = AC.createBiquadFilter(), gn = AC.createGain(); hp.type = 'highpass'; hp.frequency.value = 1400; env(gn, t, .002, v, .16); n.connect(hp).connect(gn).connect(d); n.start(t); n.stop(t + .2); },
+  rim(d, t, v = .08) { const AC = Snd.ac, n = noiseSrc(), bp = AC.createBiquadFilter(), gn = AC.createGain(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 6; env(gn, t, .001, v, .035); n.connect(bp).connect(gn).connect(d); n.start(t); n.stop(t + .06); },
+  crash(d, t, v = .08, dec = 1.6) { const AC = Snd.ac, n = noiseSrc(), hp = AC.createBiquadFilter(), gn = AC.createGain(); hp.type = 'highpass'; hp.frequency.value = 5000; env(gn, t, .003, v, dec); n.connect(hp).connect(gn).connect(d); n.start(t); n.stop(t + dec + .1); },
+  swell(d, t, dur, v = .06) { const AC = Snd.ac, n = noiseSrc(), hp = AC.createBiquadFilter(), gn = AC.createGain(); hp.type = 'highpass'; hp.frequency.value = 3000; gn.gain.setValueAtTime(.0001, t); gn.gain.exponentialRampToValueAtTime(v, t + dur); gn.gain.linearRampToValueAtTime(.0001, t + dur + .05); n.connect(hp).connect(gn).connect(d); n.start(t); n.stop(t + dur + .1); },
+  sus(gn, t, a, p, dur, r) { gn.gain.setValueAtTime(.0001, t); gn.gain.linearRampToValueAtTime(p, t + a); gn.gain.setValueAtTime(p, t + Math.max(a, dur - r)); gn.gain.linearRampToValueAtTime(.0001, t + dur); },
+  horn(d, ms, t, dur, v = .09) { const AC = Snd.ac; for (const m of ms) for (const [ty, det, gg] of [['sawtooth', -4, 1], ['square', 4, .5]]) { const o = AC.createOscillator(), lp = AC.createBiquadFilter(), gn = AC.createGain(); o.type = ty; o.frequency.value = mtof(m); o.detune.value = det; lp.type = 'lowpass'; lp.frequency.setValueAtTime(250, t); lp.frequency.linearRampToValueAtTime(900, t + .5); INS.sus(gn, t, .35, v * gg / ms.length, dur, .5); o.connect(lp).connect(gn).connect(d); o.start(t); o.stop(t + dur + .05); } },
+  strings(d, ms, t, dur, v = .05) { const AC = Snd.ac; for (const m of ms) for (const det of [-9, 0, 9]) { const o = AC.createOscillator(), lfo = AC.createOscillator(), lg = AC.createGain(), lp = AC.createBiquadFilter(), gn = AC.createGain(); o.type = 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = det; lfo.frequency.value = 5.5; lg.gain.value = 6; lfo.connect(lg).connect(o.detune); lp.type = 'lowpass'; lp.frequency.value = 1800; INS.sus(gn, t, .25, v / ms.length / 1.5, dur, .4); o.connect(lp).connect(gn).connect(d); o.start(t); lfo.start(t); o.stop(t + dur + .05); lfo.stop(t + dur + .05); } },
+  choir(d, ms, t, dur, v = .06) { const AC = Snd.ac; for (const m of ms) for (const det of [-8, 8]) { const o = AC.createOscillator(), gn = AC.createGain(), mix = AC.createGain(); o.type = 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = det; for (const [f, q, gg] of [[650, 6, 1], [1080, 7, .6], [2650, 8, .2]]) { const bp = AC.createBiquadFilter(), fg = AC.createGain(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; fg.gain.value = gg; o.connect(bp).connect(fg).connect(mix); } INS.sus(gn, t, .6, v / ms.length, dur, .6); mix.connect(gn).connect(d); o.start(t); o.stop(t + dur + .05); } },
+  breathFlute(d, m, t, dur, v = .05) { INS.flute(d, m, t, dur, v); const AC = Snd.ac, n = noiseSrc(), bp = AC.createBiquadFilter(), ng = AC.createGain(); bp.type = 'bandpass'; bp.frequency.value = mtof(m) * 2; bp.Q.value = 3; INS.sus(ng, t, .05, .02, dur, dur * .3); n.connect(bp).connect(ng).connect(d); n.start(t); n.stop(t + dur + .05); },
   brass(d, ms, t, dur, v = .1) { const AC = Snd.ac; for (const m of ms) for (const det of [-5, 5]) { const o = AC.createOscillator(), lp = AC.createBiquadFilter(), gn = AC.createGain(); o.type = 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = det; lp.type = 'lowpass'; lp.frequency.setValueAtTime(300, t); lp.frequency.linearRampToValueAtTime(2200, t + .08); lp.frequency.exponentialRampToValueAtTime(800, t + dur); gn.gain.setValueAtTime(.0001, t); gn.gain.linearRampToValueAtTime(v / ms.length, t + .05); gn.gain.setValueAtTime(v / ms.length, t + dur * .7); gn.gain.linearRampToValueAtTime(.0001, t + dur); o.connect(lp).connect(gn).connect(d); o.start(t); o.stop(t + dur + .05); } },
 };
 
@@ -79,6 +87,36 @@ const SONGS = {
     },
   },
 };
+// Lisää taistelukappaleita: peli vuorottelee näitä hyökkäyksestä toiseen
+SONGS.viking = { // Viikinkimarssi: D-doorinen, 92 bpm
+  bpm: 92, spb: 4, len: 128,
+  play(s, t, d, sd) {
+    const b = s % 16, bar = Math.floor(s / 16) % 8;
+    if (b === 0 || b === 8) INS.drum(d, 48, t, .6, .9); if (b === 14 || (bar % 2 === 1 && b === 15)) INS.drum(d, 48, t, .33, .5);
+    if (b === 4 || b === 12) { INS.drum(d, 92, t, .28, .35); INS.snare(d, t, .06); }
+    if (b % 2 === 0) INS.rim(d, t, .03);
+    const ch = [[50, 57], [48, 55], [46, 53], [48, 55]][Math.floor(bar / 2) % 4];
+    if (b === 0 && bar % 2 === 0) { INS.horn(d, ch, t, sd * 30, .1); INS.choir(d, ch.map(m => m + 12).concat([ch[0] + 15]), t, sd * 32, .07); INS.bass(d, ch[0] - 12, t, sd * 14, .15); }
+    if (bar >= 4) { const mel = { 0: [62, 6], 6: [65, 2], 8: [67, 4], 12: [69, 4] }[b], mel2 = { 0: [70, 6], 6: [69, 2], 8: [67, 4], 12: [65, 4] }[b]; const m = bar % 2 ? mel2 : mel; if (m) INS.strings(d, [m[0]], t, sd * m[1], .07); }
+    if (bar === 7 && b === 12) INS.swell(d, t, sd * 4, .05);
+  },
+};
+SONGS.taiko = { // Myrskyrummut: E-molli, 120 bpm
+  bpm: 120, spb: 4, len: 64,
+  play(s, t, d, sd) {
+    const b = s % 16, bar = Math.floor(s / 16) % 4;
+    if ([0, 6, 8, 11, 14].includes(b)) INS.drum(d, 46, t, b === 0 ? .65 : .42, .7);
+    if ([3, 4, 10, 12, 13].includes(b)) INS.drum(d, 82, t, .3, .3);
+    if (b % 2 === 1) INS.rim(d, t, b === 7 || b === 15 ? .09 : .05);
+    if (bar === 3 && b >= 8) INS.drum(d, 70 + (b - 8) * 6, t, .2 + (b - 8) * .04, .2);
+    if (b === 0 && bar === 0) { INS.strings(d, [28, 35], t, sd * 64, .09); INS.crash(d, t, .05, 2.5); }
+    if (bar === 1 && b === 0) INS.breathFlute(d, 76, t, sd * 6); if (bar === 1 && b === 6) INS.breathFlute(d, 79, t, sd * 2); if (bar === 1 && b === 8) INS.breathFlute(d, 74, t, sd * 8);
+    if (bar === 3 && b === 0) INS.breathFlute(d, 71, t, sd * 8);
+  },
+};
+const BATTLE_SONGS = ['battle', 'viking', 'taiko']; // Rumpujen kutsu, Viikinkimarssi, Myrskyrummut
+let battleIdx = Math.floor(Math.random() * BATTLE_SONGS.length);
+
 function musicStop(fade = 1.5) {
   const c = Snd.cur; if (!c) return; Snd.cur = null; clearInterval(c.iv);
   try { c.gain.gain.setTargetAtTime(.0001, Snd.ac.currentTime, fade / 4); } catch (e) {}
@@ -124,13 +162,17 @@ function musicUpdate(battleNow) {
   const now = performance.now();
   if (battleNow) Snd.battleUntil = now + 8000;
   const want = now < Snd.battleUntil ? 'battle' : 'calm';
-  if (want !== Snd.want) { Snd.want = want; if (want === 'battle') { sting(); setTimeout(() => musicPlay('battle', .6), 700); } else musicPlay('calm', 4); }
-  else if (!Snd.cur) musicPlay(want);
+  if (want !== Snd.want) {
+    Snd.want = want;
+    if (want === 'battle') { Snd.battleSong = BATTLE_SONGS[battleIdx++ % BATTLE_SONGS.length]; sting(); setTimeout(() => musicPlay(Snd.battleSong, .6), 700); }
+    else musicPlay('calm', 4);
+  }
+  else if (!Snd.cur) musicPlay(want === 'battle' ? (Snd.battleSong || 'battle') : 'calm');
 }
 // Ensimmäinen kosketus pelissä käynnistää äänet (selaimet vaativat käyttäjän toiminnon)
 function soundStart() {
   if (!sndInit()) return;
-  if (Snd.mode === 2) { if (!Snd.cur) musicPlay(Snd.want, 3); ambience(true); }
+  if (Snd.mode === 2) { if (!Snd.cur) musicPlay(Snd.want === 'battle' ? (Snd.battleSong || 'battle') : 'calm', 3); ambience(true); }
 }
 document.addEventListener('visibilitychange', () => {
   if (!Snd.ac) return;
