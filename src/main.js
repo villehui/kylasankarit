@@ -551,7 +551,7 @@ function onTap(sx, sy) {
     }
     if (team(hit.o) === team(me) && mine.length) {
       const vils = mine.filter(u => u.t === 'vil');
-      if (vils.length && (!hit.done || hit.t === 'farm' || (hit.t !== 'camp' && hit.hp < maxHp(V, hit) * 0.75))) {
+      if (vils.length && (!hit.done || hit.t === 'farm' || (hit.t !== 'camp' && hit.hp < maxHp(V, hit)))) {
         sendCmd({ c: 'help', ids, id: hit.id }); const [cx, cy] = center(hit); mark(cx, cy, '#4cd964'); return;
       }
     }
@@ -621,6 +621,16 @@ function placeOk() {
 }
 
 // ================= KÄYTTÖLIITTYMÄ =================
+// Korjaa-nappi: lähetetään kaksi lähintä omaa kyläläistä (joutilaat ensin) korjaamaan rakennusta
+function repairWith(b) {
+  if (b.hp >= maxHp(V, b)) { toast('👍 Rakennus on jo ehjä'); return; }
+  const [cx, cy] = center(b);
+  const vils = [...V.ents.values()].filter(e => e.o === me && e.t === 'vil')
+    .map(e => [Math.hypot(e.x - cx, e.y - cy) + (e.act === 0 ? 0 : 400), e]).sort((p, q) => p[0] - q[0]).slice(0, 2).map(x => x[1]);
+  if (!vils.length) { toast('Sinulla ei ole kyläläisiä'); return; }
+  sendCmd({ c: 'help', ids: vils.map(e => e.id), id: b.id });
+  toast('🔧 ' + vils.length + ' kyläläistä lähti korjaamaan');
+}
 // pikanapit: valitse oma rakennus suoraan paneelista (useampi samaa tyyppiä -> vuorotellen)
 const QUICK = ['tc', 'barracks', 'stable', 'tower'];
 const quickIdx = {};
@@ -697,7 +707,7 @@ function updatePanel() {
     let txt = d.e + ' ' + d.n + ' (' + owner + ')  ❤️ ' + Math.ceil(e0.hp) + '/' + maxHp(V, e0);
     if (!e0.done) txt = d.e + ' ' + d.n + ' – rakenteilla ' + Math.floor(e0.prog * 100) + '% 🔨 Valitse kyläläinen ja napauta rakennusta';
     else if (e0.q && e0.q.length) txt += '  ⏳ ' + e0.q.map(t => UT[t].e).join('') + ' ' + Math.floor(e0.qp * 100) + '%' + (e0.blocked ? ' 🏠 Tarvitset talon!' : '');
-    else if (team(e0.o) === team(me) && e0.t !== 'camp' && e0.hp < maxHp(V, e0) * 0.75) txt += ' – 🔧 Rikki! Korjaa: valitse kyläläinen ja napauta rakennusta';
+    else if (team(e0.o) === team(me) && e0.t !== 'camp' && e0.hp < maxHp(V, e0)) txt += ' – 🔧 Rikki! Paina Korjaa, niin lähimmät kyläläiset tulevat korjaamaan';
     else if (d.info && e0.o === me) txt += ' – ' + d.info;
     info.textContent = txt;
     if (rebuild) {
@@ -706,6 +716,7 @@ function updatePanel() {
         for (const ut of d.train) box.append(btn('t_' + ut, '<b>' + UT[ut].e + '</b><i>' + UT[ut].n + '</i><small>' + costTxt(UT[ut].cost) + '</small><em class="badge"></em>', () => sendCmd({ c: 'train', id: e0.id, u: ut })));
         box.append(btn('cancel', '<b>↩️</b><i>Peru</i>', () => sendCmd({ c: 'cancel', id: e0.id })));
       }
+      if (team(e0.o) === team(me) && e0.done && e0.t !== 'camp') box.append(btn('repair', '<b>🔧</b><i>Korjaa</i><small>1🪵/10❤️</small>', () => repairWith(e0)));
       box.append(btn('x', '<b>✖</b><i>Sulje</i>', () => { sel = []; panelSig = ''; updatePanel(); }, 'gray'));
     }
     if (d.train) for (const ut of d.train) {
@@ -714,6 +725,7 @@ function updatePanel() {
       const n = e0.q.filter(t => t === ut).length; const bd = b.querySelector('.badge'); bd.textContent = n || ''; bd.style.display = n ? 'block' : 'none';
     }
     const c = box.querySelector('[data-k=cancel]'); if (c) c.style.display = e0.q && e0.q.length ? '' : 'none';
+    const rp = box.querySelector('[data-k=repair]'); if (rp) rp.style.display = e0.hp < maxHp(V, e0) ? '' : 'none';
     return;
   }
   // yksiköt
@@ -1019,7 +1031,7 @@ function showHelp(inGame) {
   <p>📦 <b>Varasto:</b> jos metsä tai kulta on kaukana kylästä, rakenna varasto sen viereen. Silloin kyläläisten ei tarvitse kävellä joka kerta kylätalolle asti, ja tavaraa kertyy paljon nopeammin.</p>
   <p>🔨 <b>Rakenna:</b> valitse kyläläinen → paina rakennusta alhaalta → napauta paikka kartalta → ✅.</p>
   <p>🪵 <b>Aita ja portti:</b> valitse kyläläinen → Aita → napauta aidan alku ja loppu → ✅. Rosvot joutuvat kiertämään tai rikkomaan aidan. Portista pääsevät vain omat ukot. Aita liittyy torneihin ja muihin rakennuksiin. Portin voi rakentaa valmiin aidan päälle, ja se kääntyy aidan suuntaiseksi (↻ kääntää käsin).</p>
-  <p>🔧 <b>Korjaa:</b> jos rosvot rikkovat rakennuksen, valitse kyläläinen ja napauta rakennusta. Korjaaminen maksaa vähän puuta.</p>
+  <p>🔧 <b>Korjaa:</b> jos rosvot rikkovat rakennuksen, napauta rakennusta ja paina <b>🔧 Korjaa</b>, tai valitse kyläläinen ja napauta rakennusta. Korjaaminen maksaa vähän puuta.</p>
   <p>🏰 <b>Kouluta:</b> napauta kylätaloa, kasarmia tai tallia ja paina ukon kuvaa.</p>
   <p>⚔️ <b>Taistele:</b> paina ⚔️-nappia (valitsee kaikki sotilaat) ja napauta rosvoa tai leiriä.</p>
   <p>🏠 Jokainen talo antaa tilaa 5 uudelle ukolle. 💤-nappi näyttää kyläläisen, jolla ei ole töitä.</p>
