@@ -143,59 +143,21 @@ function drawTerrainPart(V, g, R, X0, Y0, X1, Y1) {
 function drawUnit(g, e, x, y, t, selected) {
   const d = UT[e.t], bandit = e.o === BAN;
   const col = bandit ? '#8e2b20' : PCOL[e.o], dark = bandit ? '#3a1410' : PCOL_D[e.o];
-  const mv = e.act === 1 || e.act === 5;
-  const bob = mv ? Math.abs(Math.sin(t * 10 + e.id)) * -2 : 0;
-  const sw = (e.act >= 2 && e.act !== 5) ? Math.sin(t * 9 + e.id) : 0;
-  const st = () => { g.lineWidth = 1.1; g.strokeStyle = 'rgba(15,12,8,.75)'; g.stroke(); };
-  g.save(); g.translate(x, y);
-  if (selected) { g.strokeStyle = '#ffe14d'; g.lineWidth = 2; g.beginPath(); g.ellipse(0, 9, d.horse ? 15 : 11, d.horse ? 6 : 5, 0, 0, Math.PI * 2); g.stroke(); }
-  ell(g, 2, 9, d.horse ? 13 : 8.5, 3.5, 'rgba(0,0,0,.3)');
-  if (e.dir < 0) g.scale(-1, 1);
-  let oy = 0;
-  if (d.horse) {
-    const hc = bandit ? '#2b2522' : '#7a4a25', hd = bandit ? '#151110' : '#4e2c12';
-    g.strokeStyle = hd; g.lineWidth = 2.3; g.lineCap = 'round';
-    const leg = mv ? Math.sin(t * 14 + e.id) * 2.5 : 0;
-    g.beginPath(); g.moveTo(-7, 4); g.lineTo(-7 + leg, 10); g.moveTo(-3, 4); g.lineTo(-3 - leg, 10); g.moveTo(5, 4); g.lineTo(5 + leg, 10); g.moveTo(8, 4); g.lineTo(8 - leg, 10); g.stroke();
-    g.beginPath(); g.ellipse(0, 2 + bob * 0.5, 11, 5, 0, 0, Math.PI * 2); g.fillStyle = lgrad(g, 0, -3, 0, 7, hc, hd); g.fill(); st();
-    poly(g, [8, 0, 12, -7, 16, -6, 15, -3, 11, 3], hc); st();
-    g.strokeStyle = hd; g.lineWidth = 2; g.beginPath(); g.moveTo(-10, 0); g.lineTo(-14, 5); g.stroke();
-    oy = -9;
-  } else if (mv) {
-    const l = Math.sin(t * 10 + e.id) * 2.5; g.strokeStyle = '#3b2a1a'; g.lineWidth = 2.6; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(-2, 6); g.lineTo(-2 + l, 10); g.moveTo(2, 6); g.lineTo(2 - l, 10); g.stroke();
-  } else { g.fillStyle = '#3b2a1a'; g.fillRect(-4, 6, 3, 4); g.fillRect(1, 6, 3, 4); }
-  g.translate(0, oy + bob);
-  // vartalo ja pää
-  g.beginPath(); g.roundRect ? g.roundRect(-5.5, -4, 11, 11, 3.5) : g.rect(-5.5, -4, 11, 11); g.fillStyle = lgrad(g, -5, -4, 6, 7, col, dark); g.fill(); st();
-  g.fillStyle = bandit ? '#2a0c08' : dark; g.fillRect(-5, 3, 10, 2);
-  g.beginPath(); g.arc(0, -8.5, 5, 0, Math.PI * 2); g.fillStyle = '#f3c78c'; g.fill(); st();
-  circ(g, 2.2, -9.2, .9, '#2a1a10');
-  if (bandit) { g.fillStyle = '#1a1a1a'; g.fillRect(-4.8, -10.4, 9.6, 2.4); g.beginPath(); g.arc(0, -11.5, 4.6, Math.PI, 0); g.fillStyle = '#3a2a20'; g.fill(); }
-  else if (e.t === 'vil') { g.beginPath(); g.ellipse(0, -11.5, 7.5, 2.4, 0, 0, Math.PI * 2); g.fillStyle = '#e2bd62'; g.fill(); st(); g.beginPath(); g.arc(0, -12.4, 3.6, Math.PI, 0); g.fill(); }
-  else if (e.t === 'sword' || e.t === 'knight') { g.beginPath(); g.arc(0, -9.5, 5.4, Math.PI, 0); g.fillStyle = lgrad(g, -5, -14, 5, -9, '#dfe5ea', '#8a939c'); g.fill(); st(); g.fillStyle = '#8a939c'; g.fillRect(-0.8, -9.5, 1.6, 4); }
-  else if (e.t === 'archer') { g.beginPath(); g.arc(0, -9.5, 5.6, Math.PI * .9, Math.PI * 2.1); g.fillStyle = dark; g.fill(); }
-  // välineet
-  g.lineCap = 'round';
-  if (e.t === 'vil') {
-    g.save(); g.translate(5, 0); g.rotate(-0.6 + sw * 0.7);
-    g.strokeStyle = '#7a5230'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, 2); g.lineTo(0, -10); g.stroke();
-    g.fillStyle = '#b9c1c9'; g.fillRect(-1, -11, 5, 3);
-    g.restore();
-    if (e.ca > 0) { g.beginPath(); g.roundRect ? g.roundRect(-11, -3, 6, 7, 1.5) : g.rect(-11, -3, 6, 7); g.fillStyle = e.ct === 'w' ? '#8b5a2b' : e.ct === 'g' ? '#f2c94c' : '#c0392b'; g.fill(); st(); }
-  } else if (d.ranged) {
-    g.strokeStyle = '#8b5a2b'; g.lineWidth = 1.8; g.beginPath(); g.arc(5, -1, 7, -1.2, 1.2); g.stroke();
-    g.strokeStyle = '#eee'; g.lineWidth = 0.6; g.beginPath(); g.moveTo(5 + 7 * Math.cos(-1.2), -1 + 7 * Math.sin(-1.2)); g.lineTo(5 + 7 * Math.cos(1.2), -1 + 7 * Math.sin(1.2)); g.stroke();
-  } else if (e.t === 'bandit') {
-    g.save(); g.translate(6, 0); g.rotate(-0.5 + sw * 0.9);
-    g.strokeStyle = '#5a3a1e'; g.lineWidth = 3; g.beginPath(); g.moveTo(0, 2); g.lineTo(0, -10); g.stroke(); g.restore();
-  } else {
-    g.save(); g.translate(6, 1); g.rotate(-0.5 + sw * 0.9);
-    g.strokeStyle = '#eef3f7'; g.lineWidth = 2.2; g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -13); g.stroke();
-    g.strokeStyle = '#8b6b2b'; g.lineWidth = 2; g.beginPath(); g.moveTo(-3, -1); g.lineTo(3, -1); g.stroke(); g.restore();
-    if (e.t === 'sword') { g.beginPath(); g.roundRect ? g.roundRect(-10, -4, 5.5, 9, 2) : g.rect(-10, -4, 5.5, 9); g.fillStyle = lgrad(g, -10, -4, -4, 5, '#e1e5e9', '#9aa2aa'); g.fill(); st(); g.fillStyle = col; g.fillRect(-9, -2, 3, 5); }
+  const mv = e.act === 1 || e.act === 5, atk = e.act >= 2 && e.act !== 5;
+  const state = mv ? 1 : atk ? 2 : 0;
+  const per = atk ? 2 * Math.PI / 7 : 2 * Math.PI / 9;
+  const fr = Math.floor(((t + e.id * 0.13) / per) * UNITGFX.NF) % UNITGFX.NF;
+  const sp = UNITGFX.get(e.t, e.o, col, dark, bandit, state, fr);
+  const fy = y + 10; // jalat
+  if (selected) { g.strokeStyle = '#ffe14d'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, fy - 1, d.horse ? 17 : 10, d.horse ? 6 : 4.5, 0, 0, Math.PI * 2); g.stroke(); }
+  if (e.dir < 0) { g.save(); g.translate(x, fy); g.scale(-1, 1); g.drawImage(sp.c, sp.ox, sp.oy, sp.w, sp.h); g.restore(); }
+  else g.drawImage(sp.c, x + sp.ox, fy + sp.oy, sp.w, sp.h);
+  if (e.t === 'vil' && e.ca > 0) { // kannettava kuorma selässä
+    const bx = x - 9 * (e.dir < 0 ? -1 : 1) - 3, by = fy - 26;
+    g.beginPath(); g.roundRect ? g.roundRect(bx, by, 6, 7, 1.5) : g.rect(bx, by, 6, 7);
+    g.fillStyle = e.ct === 'w' ? '#8b5a2b' : e.ct === 'g' ? '#f2c94c' : e.ct === 'f' ? '#c0392b' : '#8b5a2b'; g.fill();
+    g.lineWidth = 1.2; g.strokeStyle = '#1c2433'; g.stroke();
   }
-  g.restore();
 }
 
 // Savu piipusta: muutama hiukkanen, jotka nousevat ja haalistuvat

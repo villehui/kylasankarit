@@ -405,6 +405,7 @@ function drawFrame() {
   blds.sort((a, b) => a.ty - b.ty);
   for (const b of blds) if (b.t !== 'farm') drawBld(ctx, b, t, selSet.has(b.id));
   units.sort((a, b) => a[1][1] - b[1][1]);
+  UNITGFX.frame();
   for (const [e, p] of units) drawUnit(ctx, e, p[0], p[1], t, selSet.has(e.id));
   for (const b of blds) if (b.t === 'gate') drawGateRoof(ctx, b, t); // katto ukkojen päälle
   // valittu aita: koko yhtenäinen rivi korostetaan (purku "Koko rivi")
@@ -416,7 +417,7 @@ function drawFrame() {
     else if (!FOG.vis[i]) { ctx.fillStyle = 'rgba(5,10,5,.42)'; ctx.fillRect(x * TILE, y * TILE, TILE, TILE); }
   }
   // HP-palkit
-  for (const [e, p] of units) { const f = e.hp / UT[e.t].hp; if (selSet.has(e.id) || f < 0.999) hpBar(ctx, p[0], p[1] - (UT[e.t].horse ? 30 : 21), 18, f); }
+  for (const [e, p] of units) { const f = e.hp / UT[e.t].hp; if (selSet.has(e.id) || f < 0.999) hpBar(ctx, p[0], p[1] - (UT[e.t].horse ? 36 : 27), 18, f); }
   for (const b of blds) { const f = b.hp / maxHp(V, b); if ((selSet.has(b.id) || f < 0.999) && b.done) { const [w] = bdim(b); hpBar(ctx, (b.tx + w / 2) * TILE, b.ty * TILE - 6, Math.max(24, w * TILE * 0.6), f); } }
   for (const b of blds) if (b.kind === 'b' && b.q && b.q.length && b.o === me) {
     const s = bdim(b)[0]; ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(b.tx * TILE + 4, (b.ty + s) * TILE - 12, s * TILE - 8, 6);

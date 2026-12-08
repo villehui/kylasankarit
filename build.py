@@ -4,7 +4,7 @@ import re, sys, pathlib
 root = pathlib.Path(__file__).parent
 src = root / 'src'
 html = (src / 'index.html').read_text(encoding='utf-8')
-game = '\n'.join((src / f).read_text(encoding='utf-8').replace("if (typeof module !== 'undefined')", "if (false)") for f in ['sim.js', 'draw.js', 'music.js', 'main.js'])
+game = '\n'.join((src / f).read_text(encoding='utf-8').replace("if (typeof module !== 'undefined')", "if (false)") for f in ['sim.js', 'units.js', 'draw.js', 'music.js', 'main.js'])
 if '--artifact' in sys.argv:
     out = html.replace('<!--HEADLINKS-->', '').replace('/*PEERJS*/', 'window.ARTIFACT_BUILD=1;', 1).replace('/*GAME*/', game, 1)
     (root / '_artifact.html').write_text(out, encoding='utf-8')
