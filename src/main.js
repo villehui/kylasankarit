@@ -751,7 +751,7 @@ function updatePanel() {
     return;
   }
   if (!ents.length) {
-    info.textContent = '👆 Napauta omaa ukkoa – tai valitse rakennus tästä:';
+    info.textContent = '👆 Napauta omaa hahmoa – tai valitse rakennus tästä:';
     if (rebuild) {
       box.innerHTML = '';
       for (const t of QUICK) {
@@ -1106,24 +1106,33 @@ $('#bReconnect').onclick = () => { if (joinCode) { toast('🔌 Yhdistetään uud
 
 function showHelp(inGame) {
   showScreen(`<div class="card help"><h2>❓ Näin pelaat</h2>
-  <p>🎯 <b>Tavoite:</b> Rakentakaa kylät, keräkää tavaraa ja tuhotkaa <b>rosvoleirit</b> ☠️. Pikapelissä leirit ovat kartan oikeassa yläkulmassa. Seikkailussa ne pitää etsiä: valitse sotilaita ja paina <b>🔭 Tiedustele</b>. Rosvot hyökkäävät välillä – puolustakaa toisianne!</p>
-  <p>🪓 <b>Pura:</b> napauta omaa rakennusta tai aitaa ja paina Pura (puolet hinnasta takaisin, keskeneräisestä kaikki). Aidalle on myös <b>Koko rivi</b>. Kyläläisnapin pitkä painallus kouluttaa viisi kerralla, ja kylätaloja voi rakentaa lisää.</p>
-  <p>🖐️ <b>Kartta:</b> vedä sormella = liiku. Kaksi sormea = zoomaa. Pikkukarttaa napauttamalla hyppäät sinne.</p>
-  <p>👆 <b>Valitse:</b> napauta omaa ukkoa. <b>Tuplanapautus</b> valitsee kaikki samanlaiset. <b>Pidä sormea paikallaan</b> hetki ja vedä = valitse monta.</p>
+  <p>🎯 <b>Tavoite:</b> Rakentakaa kylät, keräkää tavaraa, kouluttakaa sotilaita ja tuhotkaa kaikki <b>rosvoleirit</b> ☠️. Rosvot hyökkäävät välillä kyliin, joten puolustakaa toisianne!</p>
+  <h3>Aloita näin</h3>
+  <p>👆 <b>Valitse:</b> napauta omaa hahmoa. <b>Tuplanapautus</b> valitsee kaikki samanlaiset. Kun <b>pidät sormea hetken paikallaan</b> ja vedät, saat valittua monta kerralla. Valinta poistuu, kun napautat hahmoa uudestaan.</p>
   <p>🌲 <b>Kerää:</b> valitse kyläläinen ja napauta puuta 🌲, marjoja 🫐, kultaa 🪙, peltoa 🌾 tai hyppiviä kaloja 🐟 rannassa. Kyläläinen kantaa kerralla 10 ja vie ne kylätaloon tai varastoon.</p>
-  <p>📦 <b>Varasto:</b> jos metsä tai kulta on kaukana kylästä, rakenna varasto sen viereen. Silloin kyläläisten ei tarvitse kävellä joka kerta kylätalolle asti, ja tavaraa kertyy paljon nopeammin.</p>
   <p>🔨 <b>Rakenna:</b> valitse kyläläinen → paina rakennusta alhaalta → napauta paikka kartalta → ✅.</p>
-  <p>🪵 <b>Aita ja portti:</b> valitse kyläläinen → Aita → napauta aidan alku ja loppu → ✅. Rosvot joutuvat kiertämään tai rikkomaan aidan. Portista pääsevät vain omat ukot. Aita liittyy torneihin ja muihin rakennuksiin. Portin voi rakentaa valmiin aidan päälle, ja se kääntyy aidan suuntaiseksi (↻ kääntää käsin).</p>
-  <p>🔧 <b>Korjaa:</b> jos rosvot rikkovat rakennuksen, napauta rakennusta ja paina <b>🔧 Korjaa</b>, tai valitse kyläläinen ja napauta rakennusta. Korjaaminen maksaa vähän puuta.</p>
-  <p>🏰 <b>Kouluta:</b> napauta kylätaloa, kasarmia tai tallia ja paina ukon kuvaa.</p>
+  <p>🏠 <b>Talot:</b> jokainen talo antaa tilaa 5 uudelle hahmolle. Rakenna taloja ajoissa, muuten väki loppuu kesken.</p>
+  <p>🏰 <b>Kouluta:</b> napauta kylätaloa, kasarmia tai tallia ja paina hahmon kuvaa. <b>Pitkä painallus</b> kouluttaa viisi kerralla.</p>
+  <p>💤 <b>Laiskat</b>-nappi näyttää kyläläisen, jolla ei ole töitä.</p>
+  <p>🖐️ <b>Kartta:</b> vedä sormella = liiku. Kaksi sormea = zoomaa. Pikkukarttaa napauttamalla hyppäät sinne.</p>
+  <h3>Puolustus ja taistelu</h3>
   <p>⚔️ <b>Taistele:</b> paina ⚔️-nappia (valitsee kaikki sotilaat) ja napauta rosvoa tai leiriä.</p>
-  <p>🏠 Jokainen talo antaa tilaa 5 uudelle ukolle. 💤-nappi näyttää kyläläisen, jolla ei ole töitä.</p>
+  <p>🪵 <b>Aita ja portti:</b> valitse kyläläinen → Aita → napauta aidan alku ja loppu → ✅. Rosvot joutuvat kiertämään aidan tai rikkomaan sen. Portista pääsevät vain omat ja kavereiden hahmot. Portin voi rakentaa valmiin aidan päälle (↻ kääntää sitä).</p>
+  <p>🔧 <b>Korjaa:</b> jos rosvot rikkovat rakennuksen, napauta rakennusta ja paina <b>🔧 Korjaa</b>. Korjaaminen maksaa vähän puuta.</p>
+  <p class="small">Vinkki: jousimiehet 🏹 ovat hyviä rosvoja vastaan, ja ratsumiehet 🐎 saavat kiinni rosvojousimiehet.</p>
+  <h3>Pelityypit</h3>
+  <p>⚡ <b>Pikapeli:</b> pieni kartta. Rosvoleirit ovat oikeassa yläkulmassa, ja yläpalkki näyttää ajan seuraavaan hyökkäykseen.</p>
+  <p>🗺️ <b>Seikkailu:</b> iso kartta, jossa leirit ovat piilossa. Valitse sotilaita ja paina <b>🔭 Tiedustele</b>, niin ne lähtevät etsimään. Hyökkäyksistä ei varoiteta etukäteen, mutta peli kertoo, mistä suunnasta rosvot tulevat.</p>
+  <h3>Kun kylä kasvaa</h3>
+  <p>📦 <b>Varasto:</b> jos metsä tai kulta on kaukana, rakenna varasto sen viereen. Silloin tavaraa kertyy paljon nopeammin.</p>
+  <p>🏘️ <b>Lisää kylätaloja:</b> kylätaloja voi rakentaa lisää, jolloin kyläläisiä voi kouluttaa monessa paikassa. Koti-nappi kiertää niiden välillä.</p>
+  <p>🪓 <b>Pura:</b> napauta omaa rakennusta tai aitaa ja paina Pura. Valmiista saa puolet hinnasta takaisin, keskeneräisestä kaiken. Aidalle on myös <b>Koko rivi</b>.</p>
+  <h3>Yhteispeli ja muuta</h3>
   <p>👫 <b>Yhteispeli:</b> 1–4 pelaajaa. Yksi luo pelin ja muut liittyvät koodilla. Rosvot hyökkäävät vuorotellen jokaisen kylään.</p>
-  <p>🎵 Yläpalkin äänipainike vaihtaa: musiikki ja äänet → vain äänet → hiljaa. Kun rosvoja näkyy, soi taistelumusiikki.</p>
-  <p>🎁 Voit antaa kavereille lahjaksi tavaraa. ⏸ pysäyttää pelin kaikilta.</p>
-  <p>↩️ <b>Jos peli sulkeutuu vahingossa:</b> peli tallentuu itsestään. Avaa peli uudestaan ja paina <b>▶️ Jatka peliä</b>. Kaverit pääsevät takaisin napista <b>🔌 Palaa peliin</b>.</p>
-  <p>🏰 Kun mitään ei ole valittuna, alhaalla on napit omille rakennuksille. Valitun ukon saa pois valinnasta napauttamalla sitä uudestaan.</p>
-  <p class="small">Vinkki: jousimiehet 🏹 ovat hyviä rosvoja vastaan, ratsumiehet 🐎 nappaavat rosvojousimiehet.</p>
+  <p>🎁 Voit antaa kavereille tavaraa lahjaksi.</p>
+  <p>⏸ <b>Tauko</b> pysäyttää pelin kaikilta. Taukoruudusta löytyy myös <b>🚪 Lopeta peli</b>.</p>
+  <p>↩️ <b>Jatka myöhemmin:</b> peli tallentuu itsestään. Avaa peli uudestaan ja paina <b>▶️ Jatka peliä</b>. Kaverit pääsevät takaisin napista <b>🔌 Palaa peliin</b>.</p>
+  <p>🎵 Äänipainike vaihtaa: musiikki ja äänet → vain äänet → hiljaa.</p>
   <button class="big" id="hClose">${inGame ? 'Takaisin peliin' : '⬅ Takaisin'}</button></div>`);
   $('#hClose').onclick = () => inGame ? hideScreen() : showMenu();
 }
