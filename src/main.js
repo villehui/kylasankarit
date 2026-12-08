@@ -10,8 +10,8 @@ const FOG = { exp: new Uint8Array(N), vis: new Uint8Array(N) };
 let FX = [], MARK = [], terrainCv = null;
 const LOCAL = new URLSearchParams(location.search).has('local');
 const PREFIX = 'kylasankarit-v1-';
-let myName = '', diff = 'easy', mapSel = 'forest';
-try { myName = localStorage.getItem('ks_name') || ''; diff = localStorage.getItem('ks_diff') || 'easy'; mapSel = localStorage.getItem('ks_map') || 'forest'; } catch (e) {}
+let myName = '', diff = 'easy', mapSel = 'forest', gmSel = 'quick';
+try { myName = localStorage.getItem('ks_name') || ''; diff = localStorage.getItem('ks_diff') || 'easy'; mapSel = localStorage.getItem('ks_map') || 'forest'; gmSel = localStorage.getItem('ks_gm') === 'adv' ? 'adv' : 'quick'; } catch (e) {}
 
 // ================= ÄÄNET =================
 function beep(kind) {
@@ -130,7 +130,7 @@ function clientClosed(conn) {
   else if (cl.slot) toast('📴 ' + S.pl[cl.slot].name + ' putosi pelistä. Hän voi liittyä uudestaan samalla koodilla.');
 }
 function sendStart(cl) {
-  sendTo(cl.conn, { t: 'start', seed: S.seed, nP: S.nP, diff: S.diff, map: S.map, rt: Array.from(S.rt), code: hostCode, you: cl.slot });
+  sendTo(cl.conn, { t: 'start', seed: S.seed, nP: S.nP, diff: S.diff, map: S.map, gm: S.mode, rt: Array.from(S.rt), code: hostCode, you: cl.slot });
 }
 function clientData(d) {
   lastSnapRecv = performance.now();
@@ -146,8 +146,9 @@ function clientData(d) {
 function lobbyHtml(names) { return '<div class="plist">' + names.map((n, i) => '<div>' + PDOT[i] + ' ' + esc(n) + (i === 0 ? ' (isäntä)' : '') + '</div>').join('') + '</div>'; }
 
 function makeClientView(st) {
+  setupWorld(st.seed, st.gm);
   const m = genMap(st.seed, st.map);
-  return { seed: st.seed, nP: st.nP, diff: st.diff, map: st.map, time: 0, ents: new Map(), terr: m.terr, rt: Uint8Array.from(st.rt), ra: m.ra,
+  return { seed: st.seed, nP: st.nP, diff: st.diff, map: st.map, mode: st.gm === 'adv' ? 'adv' : 'quick', time: 0, ents: new Map(), terr: m.terr, rt: Uint8Array.from(st.rt), ra: m.ra,
     occ: new Int32Array(N), blk: new Uint8Array(N), gate: new Uint8Array(N), wall: new Uint8Array(N), pl: [], wave: { n: 0, next: 0 }, status: 'play', paused: false, snapT: 0 };
 }
 function applySnap(s) {
@@ -211,10 +212,59 @@ setInterval(() => {
   }
 }, 1500);
 
-function sendCmd(c) {
+function sendCmd(c, quiet) {
+  if (!quiet && c.ids) for (const id of c.ids) scouts.delete(id); // oma käsky lopettaa tiedustelun
   if (mode === 'client') netSend({ t: 'cmd', c });
   else if (S) applyCmd(S, me, c);
-  beep('click');
+  if (!quiet) beep('click');
+}
+// ---- Tiedustelu: valitut sotilaat kulkevat itsestään kohti lähintä tutkimatonta aluetta ----
+const scouts = new Set();
+function startScout(us) {
+  if (!us.length) return;
+  for (const u of us) scouts.add(u.id);
+  toast('🔭 ' + us.length + ' tiedustelee. Anna uusi käsky, niin tiedustelu loppuu.');
+  scoutTick(true);
+}
+function nearestUnexplored(u) {
+  const ux = Math.floor(u.x / TILE), uy = Math.floor(u.y / TILE), max = Math.max(MW, MH);
+  for (let r = 5; r < max; r += 2) {
+    const off = (u.id * 7) % 8; // eri sotilaat lähtevät eri suuntiin
+    for (let k = 0; k < r * 8; k += 2) {
+      const kk = (k + off * r) % (r * 8), side = Math.floor(kk / (2 * r)), p = kk % (2 * r) - r;
+      const x = ux + [p, r, -p, -r][side], y = uy + [-r, p, r, -p][side];
+      if (!inb(x, y)) continue;
+      const i = y * MW + x;
+      if (!FOG.exp[i] && V.terr[i] !== 1 && !V.rt[i]) return [(x + .5) * TILE, (y + .5) * TILE];
+    }
+  }
+  return null;
+}
+function scoutTick(force) {
+  for (const id of [...scouts]) {
+    const u = V.ents.get(id);
+    if (!u || u.o !== me) { scouts.delete(id); continue; }
+    if (!force && u.act !== 0) continue;
+    const t = nearestUnexplored(u);
+    if (!t) { scouts.delete(id); toast('🗺️ Kaikki on tutkittu!'); continue; }
+    sendCmd({ c: 'move', ids: [id], x: t[0], y: t[1] }, true);
+  }
+}
+setInterval(() => { if (V && scouts.size && inGame()) scoutTick(false); }, 1500);
+// ---- Seikkailu: rosvoista varoitetaan vasta, kun ne tulevat näkyviin ----
+let raidAlertT = -1e9;
+function raidWatch() {
+  if (!V || V.mode !== 'adv') return;
+  const now = performance.now(); if (now - raidAlertT < 30000) return;
+  const camps = [...V.ents.values()].filter(e => e.t === 'camp');
+  const r = [...V.ents.values()].find(e => e.o === BAN && e.kind === 'u' && visibleEnt(e) && camps.every(c => Math.hypot(e.x - center(c)[0], e.y - center(c)[1]) > TILE * 10));
+  if (!r) return;
+  raidAlertT = now;
+  const tc = [...V.ents.values()].find(e => e.o === me && e.t === 'tc') || r;
+  const [hx, hy] = center(tc), a = Math.atan2(r.y - hy, r.x - hx);
+  const dirs = ['idästä', 'kaakosta', 'etelästä', 'lounaasta', 'lännestä', 'luoteesta', 'pohjoisesta', 'koillisesta'];
+  const d = dirs[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
+  toast('⚠️ Rosvoja tulee ' + d + '! (napauta)', [r.x, r.y]); beep('alert');
 }
 
 // ================= NÄKYMÄN ALOITUS =================
@@ -228,8 +278,10 @@ function startView() {
     ['1/4 kuvat', () => buildSprites(V.map === 'winter')],
     ['2/4 kartta', () => { terrainCv = buildTerrain(V); }],
     ['3/4 näkymä', () => {
+      if (FOG.exp.length !== N) { FOG.exp = new Uint8Array(N); FOG.vis = new Uint8Array(N); }
+      drawMini.img = null;
       FOG.exp.fill(0);
-      for (const c of CAMPS) for (let y = c.ty - 3; y < c.ty + 6; y++) for (let x = c.tx - 3; x < c.tx + 6; x++) if (inb(x, y)) FOG.exp[y * MW + x] = 1;
+      if (V.mode !== 'adv') for (const c of CAMPS) for (let y = c.ty - 3; y < c.ty + 6; y++) for (let x = c.tx - 3; x < c.tx + 6; x++) if (inb(x, y)) FOG.exp[y * MW + x] = 1;
       const b = BASES[me];
       cam.z = Math.max(0.75, Math.min(1.5, Math.min(W, H) / 380));
       centerOn((b.tx + 1.5) * TILE, (b.ty + 1.5) * TILE);
@@ -260,12 +312,12 @@ function showError(e) {
 window.addEventListener('error', ev => showError(ev.error || ev.message));
 window.addEventListener('unhandledrejection', ev => showError(ev.reason));
 function pickMap() { return mapSel === 'random' ? Object.keys(MAPS)[Math.floor(Math.random() * 4)] : mapSel; }
-function startSolo() { mode = 'solo'; me = 0; S = newGame(Math.floor(Math.random() * 1e9), 1, diff, [myName || 'Pelaaja 1'], pickMap()); V = S; lastT = performance.now(); startView(); }
+function startSolo() { mode = 'solo'; me = 0; S = newGame(Math.floor(Math.random() * 1e9), 1, diff, [myName || 'Pelaaja 1'], pickMap(), gmSel); V = S; lastT = performance.now(); startView(); }
 function startHost() {
   Net.clients = Net.clients.filter(c => c.conn && c.conn.open);
   Net.clients.forEach((c, i) => c.slot = i + 1);
   mode = 'host'; me = 0;
-  S = newGame(Math.floor(Math.random() * 1e9), 1 + Net.clients.length, diff, lobbyList(), pickMap());
+  S = newGame(Math.floor(Math.random() * 1e9), 1 + Net.clients.length, diff, lobbyList(), pickMap(), gmSel);
   V = S; lastT = performance.now();
   for (const c of Net.clients) sendStart(c);
   startView();
@@ -325,14 +377,11 @@ function drawFrame() {
   if (now - lastVis > 250) { lastVis = now; computeVis(); }
   if (now - lastHud > 250) { lastHud = now; updateHUD(); updatePanel(); }
   if (now - lastMini > 500) { lastMini = now; drawMini(); }
-  if (now - lastMus > 1000) { lastMus = now; musicUpdate([...V.ents.values()].some(e => e.o === BAN && e.kind === 'u' && visibleEnt(e))); }
+  if (now - lastMus > 1000) { lastMus = now; raidWatch(); musicUpdate([...V.ents.values()].some(e => e.o === BAN && e.kind === 'u' && visibleEnt(e))); }
   const z = cam.z;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#0b0f0a'; ctx.fillRect(0, 0, W, H);
   ctx.setTransform(dpr * z, 0, 0, dpr * z, -cam.x * dpr * z, -cam.y * dpr * z);
-  for (const ch of terrainCv) {
-    if (ch.x + CH * TILE < cam.x || ch.x > cam.x + W / z || ch.y + CH * TILE < cam.y || ch.y > cam.y + H / z) continue;
-    ctx.drawImage(ch.c, ch.x, ch.y);
-  }
+  drawTerrain(ctx, terrainCv, cam.x, cam.y, cam.x + W / z, cam.y + H / z);
   const x0 = Math.max(0, Math.floor(cam.x / TILE) - 1), x1 = Math.min(MW - 1, Math.ceil((cam.x + W / z) / TILE) + 1);
   const y0 = Math.max(0, Math.floor(cam.y / TILE) - 1), y1 = Math.min(MH - 1, Math.ceil((cam.y + H / z) / TILE) + 2);
   const inView = b => { const [w, h] = bdim(b); return b.tx + w >= x0 && b.tx <= x1 && b.ty + h >= y0 && b.ty <= y1; };
@@ -358,6 +407,8 @@ function drawFrame() {
   units.sort((a, b) => a[1][1] - b[1][1]);
   for (const [e, p] of units) drawUnit(ctx, e, p[0], p[1], t, selSet.has(e.id));
   for (const b of blds) if (b.t === 'gate') drawGateRoof(ctx, b, t); // katto ukkojen päälle
+  // valittu aita: koko yhtenäinen rivi korostetaan (purku "Koko rivi")
+  if (sel.length === 1) { const f = V.ents.get(sel[0]); if (f && f.t === 'fence') { ctx.strokeStyle = 'rgba(255,225,77,.8)'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 3]); for (const e of fenceRow(f)) ctx.strokeRect(e.tx * TILE + 2, e.ty * TILE + 2, TILE - 4, TILE - 4); ctx.setLineDash([]); } }
   // sumu
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * MW + x;
@@ -641,6 +692,20 @@ function quickSelect(t) {
   sel = [b.id]; centerOn(...center(b)); panelSig = ''; updatePanel(); beep('click');
 }
 const ACT_TXT = ['odottaa', 'kävelee', 'kerää', 'rakentaa', 'taistelee', 'vie tavaraa', 'korjaa'];
+// Pitkä painallus (0,5 s) tekee eri toiminnon kuin lyhyt, esim. kouluttaa viisi kerralla
+function fenceRow(b) {
+  const seen = new Set([b.id]), out = [], st = [b];
+  while (st.length && out.length < 80) { const f = st.pop(); out.push(f); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) { const x = f.tx + dx, y = f.ty + dy; if (!inb(x, y)) continue; const n = V.ents.get(V.occ[y * MW + x]); if (n && n.t === 'fence' && n.o === b.o && !seen.has(n.id)) { seen.add(n.id); st.push(n); } } }
+  return out;
+}
+function holdBtn(b, onHold) {
+  let tm = null, held = false;
+  b.addEventListener('pointerdown', () => { held = false; tm = setTimeout(() => { held = true; try { navigator.vibrate && navigator.vibrate(25); } catch (e) {} onHold(); }, 500); });
+  const end = () => clearTimeout(tm);
+  b.addEventListener('pointerup', end); b.addEventListener('pointerleave', end); b.addEventListener('pointercancel', end);
+  b.addEventListener('click', ev => { if (held) { ev.stopImmediatePropagation(); held = false; } }, true);
+  return b;
+}
 function btn(key, html, onClick, cls = '') {
   const b = document.createElement('button'); b.className = 'btn ' + cls; b.dataset.k = key; b.innerHTML = html;
   b.addEventListener('click', ev => { ev.stopPropagation(); onClick(); });
@@ -713,8 +778,17 @@ function updatePanel() {
     if (rebuild) {
       box.innerHTML = '';
       if (e0.o === me && e0.done && d.train) {
-        for (const ut of d.train) box.append(btn('t_' + ut, '<b>' + UT[ut].e + '</b><i>' + UT[ut].n + '</i><small>' + costTxt(UT[ut].cost) + '</small><em class="badge"></em>', () => sendCmd({ c: 'train', id: e0.id, u: ut })));
+        for (const ut of d.train) box.append(holdBtn(btn('t_' + ut, '<b>' + UT[ut].e + '</b><i>' + UT[ut].n + '</i><small>' + costTxt(UT[ut].cost) + '</small><em class="badge"></em>', () => sendCmd({ c: 'train', id: e0.id, u: ut })), () => { sendCmd({ c: 'train', id: e0.id, u: ut, n: 5 }); toast('×5 ' + UT[ut].n + ' jonoon'); }));
         box.append(btn('cancel', '<b>↩️</b><i>Peru</i>', () => sendCmd({ c: 'cancel', id: e0.id })));
+      }
+      if (e0.o === me && e0.t !== 'camp') {
+        const quick = BT[e0.t].wall || !e0.done;
+        const db = btn('demo', '<b>🪓</b><i>' + (e0.done ? 'Pura' : 'Peru') + '</i><small>' + (e0.done ? '½ takaisin' : 'kaikki takaisin') + '</small>', () => {
+          if (!quick && !db.dataset.sure) { db.dataset.sure = 1; db.innerHTML = '<b>⚠️</b><i>Varmasti?</i><small>paina uudelleen</small>'; db.classList.add('red'); setTimeout(() => { if (db.isConnected) { delete db.dataset.sure; db.classList.remove('red'); db.innerHTML = '<b>🪓</b><i>Pura</i><small>½ takaisin</small>'; } }, 3000); return; }
+          sendCmd({ c: 'demolish', id: e0.id }); sel = []; panelSig = ''; updatePanel();
+        });
+        box.append(db);
+        if (e0.t === 'fence') box.append(btn('demorow', '<b>🪓</b><i>Koko rivi</i><small>½ takaisin</small>', () => { sendCmd({ c: 'demolish', id: e0.id, row: true }); sel = []; panelSig = ''; updatePanel(); }));
       }
       if (team(e0.o) === team(me) && e0.done && e0.t !== 'camp') box.append(btn('repair', '<b>🔧</b><i>Korjaa</i><small>1🪵/10❤️</small>', () => repairWith(e0)));
       box.append(btn('x', '<b>✖</b><i>Sulje</i>', () => { sel = []; panelSig = ''; updatePanel(); }, 'gray'));
@@ -752,6 +826,7 @@ function updatePanel() {
         panelSig = ''; updatePanel();
       }));
     }
+    if (ownSel && ents.some(e => UT[e.t].mil)) box.append(btn('scout', '<b>🔭</b><i>Tiedustele</i>', () => startScout(myUnits().filter(u => UT[u.t].mil))));
     if (ownSel) box.append(btn('stop', '<b>✋</b><i>Seis</i>', () => sendCmd({ c: 'stop', ids: myUnits().map(u => u.id) })));
     box.append(btn('x', '<b>✖</b><i>Sulje</i>', () => { sel = []; panelSig = ''; updatePanel(); }, 'gray'));
   }
@@ -766,7 +841,7 @@ function updateHUD() {
   $('#rw').textContent = '🪵 ' + Math.floor(P.res.w); $('#rf').textContent = '🍖 ' + Math.floor(P.res.f); $('#rg').textContent = '🪙 ' + Math.floor(P.res.g);
   $('#rp').textContent = '👥 ' + P.pop + '/' + P.cap; $('#rp').classList.toggle('full', P.pop >= P.cap);
   const camps = [...V.ents.values()].filter(e => e.t === 'camp').length;
-  $('#wave').textContent = camps ? '⚔️ Aalto ' + (V.wave.n + 1) + ': ' + fmt(V.wave.next - V.time) : '';
+  $('#wave').textContent = V.mode === 'adv' ? (camps ? '☠️ Leirejä jäljellä: ' + camps : '') : camps ? '⚔️ Aalto ' + (V.wave.n + 1) + ': ' + fmt(V.wave.next - V.time) : '';
   $('#wave').classList.toggle('soon', V.wave.next - V.time < 30);
   $('#bGift').style.display = V.nP > 1 ? '' : 'none';
   const idle = [...V.ents.values()].filter(e => e.o === me && e.t === 'vil' && e.act === 0).length;
@@ -786,14 +861,15 @@ function computeHint() {
   const has = t => mine.some(e => e.t === t);
   const until = V.wave.next - V.time, camps = [...V.ents.values()].some(e => e.t === 'camp');
   if (V.time < 100 && idle >= 2) return myUnits().some(u => u.t === 'vil') ? '🌲 Napauta nyt puuta, marjoja 🫐 tai kultaa 🪙' : '👆 Napauta kyläläistä 🧑‍🌾 ja sitten puuta 🌲 tai marjoja 🫐';
-  if (camps && until < 25 && until > 0) return '⚠️ Rosvot tulevat pian! Kootkaa sotilaat kylän luo.';
+  if (V.mode !== 'adv' && camps && until < 25 && until > 0) return '⚠️ Rosvot tulevat pian! Kootkaa sotilaat kylän luo.';
   if (mine.some(e => e.kind === 'b' && e.done && e.hp < maxHp(V, e) * 0.7) && !mine.some(e => e.act === 6)) return '🔧 Rakennus on rikki – valitse kyläläinen ja napauta rakennusta, niin hän korjaa sen (maksaa vähän puuta)';
   if (P.pop >= P.cap && P.cap < 50 && !mine.some(e => e.t === 'house' && !e.done)) return '🏠 Väki on täynnä – rakenna talo!';
   if (idle >= 1 && V.time > 60) return '💤 ' + idle + ' kyläläinen odottaa töitä – paina 💤-nappia';
   if (!has('barracks') && V.time > 120) return '⚔️ Rakenna kasarmi, niin saat sotilaita!';
   if (vils.length < 8 && V.time > 60 && V.time < 700) return '🧑‍🌾 Tee lisää kyläläisiä kylätalosta 🏰';
   if (!has('farm') && V.time > 300) return '🌾 Rakenna pelto – siitä saa ruokaa loputtomasti';
-  if (mil >= 8 && V.wave.n >= 2) return '🏴 Hyökätkää yhdessä rosvoleiriin! Se on oikealla ylhäällä ↗';
+  if (V.mode === 'adv' && mil >= 3 && ![...V.ents.values()].some(e => e.t === 'camp' && FOG.exp[e.ty * MW + e.tx])) return '🔭 Rosvoleirit ovat piilossa – valitse sotilaita ja paina Tiedustele';
+  if (mil >= 8 && V.wave.n >= 2) return V.mode === 'adv' ? '🏴 Hyökätkää yhdessä löytämäänne rosvoleiriin!' : '🏴 Hyökätkää yhdessä rosvoleiriin! Se on oikealla ylhäällä ↗';
   return '';
 }
 
@@ -850,7 +926,7 @@ function saveGame() {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify({
       v: 1, at: Date.now(), mode, code: hostCode, clients: Net.clients.map(c => ({ cid: c.cid, name: c.name, slot: c.slot })),
-      S: { seed: S.seed, nP: S.nP, diff: S.diff, map: S.map, time: S.time, nextId: S.nextId, rt: Array.from(S.rt), ra: Array.from(S.ra),
+      S: { seed: S.seed, nP: S.nP, diff: S.diff, map: S.map, mode: S.mode, time: S.time, nextId: S.nextId, rt: Array.from(S.rt), ra: Array.from(S.ra),
         pl: S.pl, wave: S.wave, camps: S.camps, campT: S.campT, gm: S.gm },
       ents: [...S.ents.values()],
     }));
@@ -864,8 +940,8 @@ function loadJoin() {
 }
 function clearSaves() { try { localStorage.removeItem(SAVE_KEY); localStorage.removeItem('ks_join'); } catch (e) {} }
 function restoreGame(o) {
-  const s = o.S, m = genMap(s.seed, s.map);
-  const G = { seed: s.seed, nP: s.nP, diff: s.diff, map: s.map, time: s.time, ents: new Map(), nextId: s.nextId,
+  const s = o.S; setupWorld(s.seed, s.mode); const m = genMap(s.seed, s.map);
+  const G = { seed: s.seed, nP: s.nP, diff: s.diff, map: s.map, mode: s.mode === 'adv' ? 'adv' : 'quick', time: s.time, ents: new Map(), nextId: s.nextId,
     terr: m.terr, rt: Uint8Array.from(s.rt), ra: Uint16Array.from(s.ra), occ: new Int32Array(N), blk: new Uint8Array(N), gate: new Uint8Array(N), wall: new Uint8Array(N),
     pl: s.pl, wave: s.wave, status: 'play', paused: true, rdirty: new Set(), fxOut: [], msgOut: [], camps: s.camps, gm: s.gm, campT: s.campT || 0, chkT: 0 };
   for (const e of o.ents) {
@@ -891,7 +967,7 @@ function resumeHtml() {
   if (window.ARTIFACT_BUILD) return '';
   const o = loadSave(), j = loadJoin();
   let h = '';
-  if (o) h += `<button class="big gold" id="mResume">▶️ Jatka peliä<small>${MAPS[o.S.map] ? MAPS[o.S.map].e + ' ' + MAPS[o.S.map].n : ''} · ${fmt(o.S.time)} · ${o.S.nP > 1 ? o.S.nP + ' pelaajaa' : 'yksinpeli'}</small></button>`;
+  if (o) h += `<button class="big gold" id="mResume">▶️ Jatka peliä<small>${o.S.mode === 'adv' ? '🗺️ Seikkailu · ' : ''}${MAPS[o.S.map] ? MAPS[o.S.map].e + ' ' + MAPS[o.S.map].n : ''} · ${fmt(o.S.time)} · ${o.S.nP > 1 ? o.S.nP + ' pelaajaa' : 'yksinpeli'}</small></button>`;
   else if (j) h += `<button class="big gold" id="mRejoin">🔌 Palaa peliin ${esc(j.code)}<small>edellinen yhteispeli</small></button>`;
   return h;
 }
@@ -937,6 +1013,7 @@ function showMenu() {
     <p class="sub">Rakentakaa kylät yhdessä ja voittakaa rosvot!</p>
     <label class="lbl">Sinun nimesi<input id="nm" maxlength="12" placeholder="esim. Aino" value="${esc(myName)}"></label>
     <div class="opt"><span>Vaikeus</span><div class="chips">${Object.entries(DIFF).map(([k, d]) => `<button data-d="${k}">${d.e} ${d.n}</button>`).join('')}</div></div>
+    <div class="opt"><span>Pelityyppi</span><div class="chips">${Object.entries(GMODES).map(([k, d]) => `<button data-g="${k}">${d.e} ${d.n}</button>`).join('')}</div><small class="gmhelp" id="gmh"></small></div>
     <div class="opt"><span>Kartta</span><div class="chips">${Object.entries(MAPS).map(([k, d]) => `<button data-m="${k}">${d.e} ${d.n}</button>`).join('')}<button data-m="random">🎲 Arvonta</button></div></div>
     ${resumeHtml()}
     ${window.ARTIFACT_BUILD ? `<button class="big" id="mSolo">🎮 Pelaa yksin</button>
@@ -953,6 +1030,9 @@ function showMenu() {
   const setM = k => { mapSel = k; try { localStorage.setItem('ks_map', k); } catch (e) {} document.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === k)); };
   setM(MAPS[mapSel] || mapSel === 'random' ? mapSel : 'forest');
   document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => setM(b.dataset.m));
+  const setG = k => { gmSel = k; try { localStorage.setItem('ks_gm', k); } catch (e) {} document.querySelectorAll('[data-g]').forEach(b => b.classList.toggle('on', b.dataset.g === k)); $('#gmh').textContent = k === 'adv' ? 'Iso kartta, kylät ja rosvoleirit satunnaisissa paikoissa. Leirit pitää etsiä itse, eikä hyökkäyksistä varoiteta etukäteen.' : 'Pieni kartta, rosvoleirit oikealla ylhäällä ja laskuri seuraavaan hyökkäykseen.'; };
+  setG(gmSel);
+  document.querySelectorAll('[data-g]').forEach(b => b.onclick = () => setG(b.dataset.g));
   const saveName = () => { myName = ($('#nm').value.trim() || '').slice(0, 12); try { localStorage.setItem('ks_name', myName); } catch (e) {} };
   if ($('#mHost')) $('#mHost').onclick = () => { saveName(); if (!myName) myName = 'Pelaaja 1'; showHost(); };
   if ($('#mJoin')) $('#mJoin').onclick = () => { saveName(); if (!myName) myName = 'Pelaaja 2'; showJoin(); };
@@ -965,7 +1045,7 @@ let hostReady = false;
 function showHost() {
   showScreen(`<div class="card"><h2>🏰 Uusi peli</h2>
     <p>Kerro tämä koodi kavereille (1–3 kaveria):</p><div class="code" id="hcode">…</div>
-    <p class="small" style="text-align:center">${DIFF[diff] ? DIFF[diff].e + ' ' + DIFF[diff].n : ''} · ${MAPS[mapSel] ? MAPS[mapSel].e + ' ' + MAPS[mapSel].n : '🎲 Arvottu kartta'}</p>
+    <p class="small" style="text-align:center">${GMODES[gmSel].e} ${GMODES[gmSel].n} · ${DIFF[diff] ? DIFF[diff].e + ' ' + DIFF[diff].n : ''} · ${MAPS[mapSel] ? MAPS[mapSel].e + ' ' + MAPS[mapSel].n : '🎲 Arvottu kartta'}</p>
     <p class="small">Kaverit painavat omalla puhelimellaan <b>🔑 Liity kaverin peliin</b> ja kirjoittavat koodin.</p>
     <p id="hstat" class="stat">⏳ Avataan peliä…</p>
     <div id="hlist"></div>
@@ -1024,7 +1104,8 @@ $('#bReconnect').onclick = () => { if (joinCode) { toast('🔌 Yhdistetään uud
 
 function showHelp(inGame) {
   showScreen(`<div class="card help"><h2>❓ Näin pelaat</h2>
-  <p>🎯 <b>Tavoite:</b> Rakentakaa kylät, keräkää tavaraa ja tuhotkaa <b>rosvoleirit</b> ☠️ kartan oikeasta yläkulmasta. Rosvot hyökkäävät välillä – puolustakaa toisianne!</p>
+  <p>🎯 <b>Tavoite:</b> Rakentakaa kylät, keräkää tavaraa ja tuhotkaa <b>rosvoleirit</b> ☠️. Pikapelissä leirit ovat kartan oikeassa yläkulmassa. Seikkailussa ne pitää etsiä: valitse sotilaita ja paina <b>🔭 Tiedustele</b>. Rosvot hyökkäävät välillä – puolustakaa toisianne!</p>
+  <p>🪓 <b>Pura:</b> napauta omaa rakennusta tai aitaa ja paina Pura (puolet hinnasta takaisin, keskeneräisestä kaikki). Aidalle on myös <b>Koko rivi</b>. Kyläläisnapin pitkä painallus kouluttaa viisi kerralla, ja kylätaloja voi rakentaa lisää.</p>
   <p>🖐️ <b>Kartta:</b> vedä sormella = liiku. Kaksi sormea = zoomaa. Pikkukarttaa napauttamalla hyppäät sinne.</p>
   <p>👆 <b>Valitse:</b> napauta omaa ukkoa. <b>Tuplanapautus</b> valitsee kaikki samanlaiset. <b>Pidä sormea paikallaan</b> hetki ja vedä = valitse monta.</p>
   <p>🌲 <b>Kerää:</b> valitse kyläläinen ja napauta puuta 🌲, marjoja 🫐, kultaa 🪙, peltoa 🌾 tai hyppiviä kaloja 🐟 rannassa. Kyläläinen kantaa kerralla 10 ja vie ne kylätaloon tai varastoon.</p>

@@ -53,15 +53,35 @@ function buildSprites(winter) {
 
 // Maasto piirretään pieniin paloihin (CH×CH ruutua), koska yksi iso kuva voi olla puhelimen näytönohjaimelle liikaa.
 const CH = 12;
+// Maasto piirretään paloina vasta kun pala tulee näkyviin (iso kartta ei jäädytä alkua eikä vie muistia)
 function buildTerrain(V) {
-  const R = rng(V.seed ^ 0x5bd1e995), chunks = [];
-  for (let cy = 0; cy < MH; cy += CH) for (let cx = 0; cx < MW; cx += CH) {
-    const c = document.createElement('canvas'); c.width = CH * TILE; c.height = CH * TILE;
-    const g = c.getContext('2d'); g.translate(-cx * TILE, -cy * TILE);
-    drawTerrainPart(V, g, R, cx, cy, Math.min(MW, cx + CH), Math.min(MH, cy + CH));
-    chunks.push({ x: cx * TILE, y: cy * TILE, c });
+  return { V, map: new Map(), tick: 0 };
+}
+function terrainChunk(T, cx, cy) {
+  const key = cy * 1000 + cx; let ch = T.map.get(key);
+  if (ch) { ch.used = T.tick; return ch; }
+  if (T.made >= 3) return null; // korkeintaan 3 uutta palaa ruutua kohti
+  T.made++;
+  const c = ch && ch.c || document.createElement('canvas'); c.width = CH * TILE; c.height = CH * TILE;
+  const g = c.getContext('2d'); g.translate(-cx * TILE, -cy * TILE);
+  const R = rng((T.V.seed ^ 0x5bd1e995 ^ Math.imul(cx + 1, 73856093) ^ Math.imul(cy + 1, 19349663)) >>> 0);
+  drawTerrainPart(T.V, g, R, cx, cy, Math.min(MW, cx + CH), Math.min(MH, cy + CH));
+  ch = { c, used: T.tick }; T.map.set(key, ch);
+  if (T.map.size > 48) { // vapautetaan pitkään näkymättä olleet palat
+    let old = null, ok = 0; for (const [k, v] of T.map) if (!old || v.used < old.used) { old = v; ok = k; }
+    if (old && old.used < T.tick) { old.c.width = 0; T.map.delete(ok); }
   }
-  return chunks;
+  return ch;
+}
+function drawTerrain(g, T, x0, y0, x1, y1) {
+  T.tick++; T.made = 0;
+  const S = CH * TILE, win = T.V.map === 'winter';
+  for (let cy = Math.max(0, Math.floor(y0 / S) * CH); cy < MH && cy * TILE < y1; cy += CH)
+    for (let cx = Math.max(0, Math.floor(x0 / S) * CH); cx < MW && cx * TILE < x1; cx += CH) {
+      const ch = terrainChunk(T, cx, cy);
+      if (ch) g.drawImage(ch.c, cx * TILE, cy * TILE);
+      else { g.fillStyle = win ? '#dfe8ee' : '#4f7a35'; g.fillRect(cx * TILE, cy * TILE, S, S); }
+    }
 }
 function drawTerrainPart(V, g, R, X0, Y0, X1, Y1) {
   const win = V.map === 'winter', mead = V.map === 'meadow';

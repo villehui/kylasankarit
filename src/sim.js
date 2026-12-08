@@ -1,6 +1,7 @@
 'use strict';
 // ================= VAKIOT =================
-const TILE = 32, MW = 72, MH = 72, N = MW * MH;
+const TILE = 32;
+let MW = 72, MH = 72, N = MW * MH; // kartan koko asetetaan pelityypin mukaan (setupWorld)
 const SNAP_MS = 130;
 const BAN = 4; // rosvojen omistaja
 const MAXP = 4;
@@ -19,7 +20,7 @@ const UT = {
   brider: { n: 'Rosvoratsastaja', e: '🐴', hp: 80, atk: 8, rng: 0.8, cd: 1.5, sp: 2.2, sight: 6, mil: 1, horse: 1 },
 };
 const BT = {
-  tc:       { n: 'Kylätalo', e: '🏰', s: 3, hp: 700, pop: 5, drop: 1, train: ['vil'], atk: 6, rng: 6, cd: 1.5, sight: 8 },
+  tc:       { n: 'Kylätalo', e: '🏰', s: 3, hp: 700, pop: 5, drop: 1, train: ['vil'], atk: 6, rng: 6, cd: 1.5, sight: 8, cost: { w: 250, g: 100 }, bt: 50, info: 'Kouluttaa kyläläisiä ja ottaa vastaan tavarat' },
   house:    { n: 'Talo', e: '🏠', s: 2, hp: 150, pop: 5, cost: { w: 30 }, bt: 10, sight: 3, info: 'Lisää 5 asukasta' },
   farm:     { n: 'Pelto', e: '🌾', s: 2, hp: 80, cost: { w: 60 }, bt: 8, walk: 1, sight: 2, info: 'Ruokaa loputtomasti' },
   store:    { n: 'Varasto', e: '📦', s: 2, hp: 200, cost: { w: 80 }, bt: 12, drop: 1, sight: 4, info: 'Kyläläiset tuovat tavarat tänne. Rakenna kaukana olevan metsän, kullan tai kalapaikan viereen, niin matkat lyhenevät' },
@@ -30,7 +31,7 @@ const BT = {
   tower:    { n: 'Torni', e: '🗼', s: 2, hp: 350, cost: { w: 100, g: 50 }, bt: 20, atk: 6, rng: 6.5, cd: 1.8, sight: 8, info: 'Ampuu rosvoja' },
   camp:     { n: 'Rosvoleiri', e: '🏴', s: 3, hp: 900, atk: 4, rng: 5, cd: 2.5, sight: 6 },
 };
-const BUILD_LIST = ['house', 'farm', 'store', 'barracks', 'stable', 'tower', 'fence', 'gate'];
+const BUILD_LIST = ['house', 'farm', 'store', 'barracks', 'stable', 'tower', 'tc', 'fence', 'gate'];
 // Vaikeustasot: aloitustavarat, keräysnopeus, ensimmäinen hyökkäys ja väli (s), leirin vartijat, koulutusnopeus,
 // aallon koko, aallon maksimikoko, mistä aallosta alkaen jousimiehiä / ratsastajia, leirin kestävyys
 const DIFF = {
@@ -51,8 +52,32 @@ const bdim = e => dims(e.t, e.rot);
 const RES_NAME = { w: 'puuta', f: 'ruokaa', g: 'kultaa' };
 const RES_E = { w: '🪵', f: '🍖', g: '🪙' };
 const RT_KEY = [null, 'w', 'g', 'f', 'f']; // 1 puu, 2 kulta, 3 marjat, 4 kalapaikka
-const BASES = [{ tx: 14, ty: 45 }, { tx: 25, ty: 55 }, { tx: 4, ty: 35 }, { tx: 35, ty: 64 }];
-const CAMPS = [{ tx: 52, ty: 5 }, { tx: 66, ty: 19 }];
+const QUICK_BASES = [{ tx: 14, ty: 45 }, { tx: 25, ty: 55 }, { tx: 4, ty: 35 }, { tx: 35, ty: 64 }];
+const QUICK_CAMPS = [{ tx: 52, ty: 5 }, { tx: 66, ty: 19 }];
+let BASES = QUICK_BASES, CAMPS = QUICK_CAMPS;
+// Pelityypit: ⚡ pikapeli (pieni kartta, leirit tiedossa, aaltolaskuri) ja 🗺️ seikkailu (iso kartta,
+// satunnaiset paikat, piilotetut leirit, hyökkäykset ilman ennakkovaroitusta)
+const GMODES = { quick: { n: 'Pikapeli', e: '⚡' }, adv: { n: 'Seikkailu', e: '🗺️' } };
+function setupWorld(seed, mode) {
+  if (mode === 'adv') {
+    MW = MH = 120;
+    const R = rng((seed ^ 0x9e3779b9) >>> 0);
+    const rot = Math.floor(R() * 4), rp = ([x, y]) => [[x, y], [-y, x], [-x, -y], [y, -x]][rot];
+    const pat = [[0, 0], [11, 10], [-10, -10], [21, 19]].map(([x, y]) => rp([x - 5.5, y - 4.75]));
+    const cx = 26 + R() * (MW - 52), cy = 26 + R() * (MH - 52);
+    BASES = pat.map(([dx, dy]) => ({ tx: Math.max(6, Math.min(MW - 9, Math.round(cx + dx - 1.5))), ty: Math.max(6, Math.min(MH - 9, Math.round(cy + dy - 1.5))) }));
+    CAMPS = [];
+    for (let tries = 0, minD = 42; CAMPS.length < 4 && tries < 3000; tries++) {
+      if (tries % 600 === 599) minD -= 6;
+      const x = 6 + Math.floor(R() * (MW - 15)), y = 6 + Math.floor(R() * (MH - 15));
+      if (Math.hypot(x - cx, y - cy) < minD) continue;
+      if (CAMPS.some(c => Math.hypot(c.tx - x, c.ty - y) < 28)) continue;
+      CAMPS.push({ tx: x, ty: y });
+    }
+  } else { MW = MH = 72; BASES = QUICK_BASES; CAMPS = QUICK_CAMPS; }
+  N = MW * MH;
+  if (PF.g.length !== N) { PF.g = new Float32Array(N); PF.f = new Float32Array(N); PF.came = new Int32Array(N); PF.st = new Uint32Array(N); PF.cl = new Uint32Array(N); PF.gen = 0; }
+}
 const SPIRAL = [[0,0],[1,0],[0,1],[-1,0],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1],[2,0],[0,2],[-2,0],[0,-2],[2,1],[1,2],[-2,1],[-1,2],[2,-1],[1,-2],[-2,-1],[-1,-2],[2,2],[-2,2],[2,-2],[-2,-2]];
 
 const team = o => (o === BAN ? 1 : 0);
@@ -67,7 +92,7 @@ function rng(seed) {
 
 // ================= KARTTA =================
 function genMap(seed, type) {
-  const R = rng(seed);
+  const R = rng(seed), af = N / 5184; // määrät skaalautuvat kartan pinta-alan mukaan
   type = MAPS[type] ? type : 'forest';
   const terr = new Uint8Array(N), rt = new Uint8Array(N), ra = new Uint16Array(N);
   const I = (x, y) => y * MW + x;
@@ -84,10 +109,10 @@ function genMap(seed, type) {
   const near = (x, y, m) => keeps.some(k => Math.hypot(x - k[0], y - k[1]) < k[2] + m);
   const pick = m => { for (let t = 0; t < 120; t++) { const x = 3 + R() * (MW - 6), y = 3 + R() * (MH - 6); if (!near(x, y, m)) return [x, y]; } return [32, 32]; };
   const lakes = type === 'lakes' ? [9, 3, 3.5] : type === 'meadow' ? [3, 1.5, 1.5] : [5, 1.8, 2.2];
-  for (let i = 0; i < lakes[0]; i++) { const [x, y] = pick(4); blob(x, y, lakes[1] + R() * lakes[2], (x, y) => terr[I(x, y)] = 1); }
+  for (let i = 0; i < Math.round(lakes[0] * af); i++) { const [x, y] = pick(4); blob(x, y, lakes[1] + R() * lakes[2], (x, y) => terr[I(x, y)] = 1); }
   const forests = type === 'meadow' ? 14 : type === 'lakes' ? 22 : type === 'winter' ? 38 : 32;
-  for (let i = 0; i < forests; i++) { const [x, y] = pick(2); blob(x, y, 1.5 + R() * 3.5, setTree, 0.85); }
-  if (type === 'meadow') for (let i = 0; i < 40; i++) { const [x, y] = pick(1); setTree(Math.floor(x), Math.floor(y)); }
+  for (let i = 0; i < Math.round(forests * af); i++) { const [x, y] = pick(2); blob(x, y, 1.5 + R() * 3.5, setTree, 0.85); }
+  if (type === 'meadow') for (let i = 0; i < Math.round(40 * af); i++) { const [x, y] = pick(1); setTree(Math.floor(x), Math.floor(y)); }
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
     const e = Math.min(x, y, MW - 1 - x, MH - 1 - y);
     if (e < 2 && R() < (e === 0 ? 0.9 : 0.5)) setTree(x, y);
@@ -109,8 +134,7 @@ function genMap(seed, type) {
   };
   const bc = BASES.map(b => [b.tx + 1.5, b.ty + 1.5]);
   road(bc[2][0], bc[2][1], bc[0][0], bc[0][1]); road(bc[0][0], bc[0][1], bc[1][0], bc[1][1]); road(bc[1][0], bc[1][1], bc[3][0], bc[3][1]);
-  road(bc[0][0] + 2, bc[0][1] - 2, CAMPS[0].tx + 1, CAMPS[0].ty + 3);
-  road(bc[1][0] + 2, bc[1][1] - 2, CAMPS[1].tx - 1, CAMPS[1].ty + 2);
+  CAMPS.forEach((c, k) => road(bc[k % 2][0], bc[k % 2][1], c.tx + 1, c.ty + 3));
   const cluster = (cx, cy, type, n, amt) => {
     const pts = [[0,0],[1,0],[0,1],[1,1],[-1,0],[0,-1],[2,0],[2,1],[-1,1]];
     for (let k = 0; k < n; k++) {
@@ -126,8 +150,8 @@ function genMap(seed, type) {
     blob(cx + 1, cy + 6, 2.2, setTree, 0.95);
   }
   const extra = type === 'meadow' ? [12, 9] : [8, 5];
-  for (let i = 0; i < extra[0]; i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 2, 4 + (i % 3), 400); }
-  for (let i = 0; i < extra[1]; i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 3, 5, 120); }
+  for (let i = 0; i < Math.round(extra[0] * af * 1.15); i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 2, 4 + (i % 3), 400); }
+  for (let i = 0; i < Math.round(extra[1] * af * 1.15); i++) { const [x, y] = pick(3); cluster(Math.floor(x), Math.floor(y), 3, 5, 120); }
   // kalapaikat: rantavettä, jonka vieressä on maata, josta voi kalastaa
   const land = i => terr[i] !== 1 && terr[i] !== 3 && rt[i] === 0;
   const fish = [];
@@ -149,15 +173,17 @@ function genMap(seed, type) {
 }
 
 // ================= PELIN TILA =================
-function newGame(seed, nP, diff, names, map) {
+function newGame(seed, nP, diff, names, map, mode) {
   if (!DIFF[diff]) diff = 'normal';
   if (!MAPS[map]) map = 'forest';
+  mode = mode === 'adv' ? 'adv' : 'quick';
+  setupWorld(seed, mode);
   const m = genMap(seed, map);
   const D = DIFF[diff];
   const S = {
-    seed, nP, diff, map, time: 0, ents: new Map(), nextId: 1,
+    seed, nP, diff, map, mode, time: 0, ents: new Map(), nextId: 1,
     terr: m.terr, rt: m.rt, ra: m.ra, occ: new Int32Array(N), blk: new Uint8Array(N), gate: new Uint8Array(N), wall: new Uint8Array(N),
-    pl: [], wave: { n: 0, next: D.first }, status: 'play', paused: false,
+    pl: [], wave: { n: 0, next: mode === 'adv' ? Math.max(600, D.first * 2.5) : D.first }, status: 'play', paused: false,
     rdirty: new Set(), fxOut: [], msgOut: [], camps: [], gm: D.gm, campT: 0, chkT: 0,
   };
   for (let i = 0; i < nP; i++) S.pl.push({ res: { w: D.res[0], f: D.res[1], g: D.res[2] }, pop: 0, cap: 5, name: names[i] || 'Pelaaja ' + (i + 1), alertT: -99, popT: -99 });
@@ -256,7 +282,7 @@ function recount(S) {
 }
 
 // ================= REITINHAKU (A*) =================
-const PF = { g: new Float32Array(N), f: new Float32Array(N), came: new Int32Array(N), st: new Uint32Array(N), cl: new Uint32Array(N), gen: 0 };
+var PF = { g: new Float32Array(N), f: new Float32Array(N), came: new Int32Array(N), st: new Uint32Array(N), cl: new Uint32Array(N), gen: 0 };
 function findPath(S, start, goal, hx, hy, maxN, o) {
   const breach = o === BAN; // rosvot voivat kulkea aidan läpi rikkomalla sen (kallis)
   const gen = ++PF.gen, H = [];
@@ -302,7 +328,7 @@ function pathTo(S, u, x0, y0, x1, y1, reach, final) {
   const goal = i => { const x = i % MW, y = (i / MW) | 0; return x >= x0 - reach && x <= x1 + reach && y >= y0 - reach && y <= y1 + reach; };
   u.pi = 0;
   if (goal(st)) { u.path = final ? [final] : []; return true; }
-  const r = findPath(S, st, goal, (x0 + x1) / 2, (y0 + y1) / 2, 3500, u.o);
+  const r = findPath(S, st, goal, (x0 + x1) / 2, (y0 + y1) / 2, Math.round(3500 * Math.max(1, N / 5184)), u.o);
   u.path = r.path.map(i => [(i % MW + 0.5) * TILE, (((i / MW) | 0) + 0.5) * TILE]);
   if (r.ok && final) u.path.push(final);
   return r.ok;
@@ -436,11 +462,41 @@ function applyCmd(S, o, c) {
     case 'train': {
       const b = S.ents.get(c.id); if (!b || b.o !== o || !b.done) return;
       const d = BT[b.t]; if (!d.train || !d.train.includes(c.u)) return;
-      if (b.q.length >= 5) { msg(S, 'Jono on täynnä (5)', o); return; }
-      const cost = UT[c.u].cost;
-      if (!canAfford(P.res, cost)) { msg(S, '😕 Ei tarpeeksi tavaraa: ' + UT[c.u].n + ' maksaa ' + costTxt(cost), o); return; }
-      for (const k in cost) P.res[k] -= cost[k];
-      b.q.push(c.u);
+      const cost = UT[c.u].cost, want = Math.max(1, Math.min(5, c.n | 0 || 1));
+      let added = 0;
+      for (let k = 0; k < want; k++) {
+        if (b.q.length >= 5) { if (!added) msg(S, 'Jono on täynnä (5)', o); break; }
+        if (!canAfford(P.res, cost)) { if (!added) msg(S, '😕 Ei tarpeeksi tavaraa: ' + UT[c.u].n + ' maksaa ' + costTxt(cost), o); break; }
+        for (const r in cost) P.res[r] -= cost[r];
+        b.q.push(c.u); added++;
+      }
+      break;
+    }
+    case 'demolish': { // purku: valmiista puolet takaisin, keskeneräisestä koko hinta
+      const b = S.ents.get(c.id); if (!b || b.kind !== 'b' || b.o !== o || b.t === 'camp') return;
+      let list = [b];
+      if (c.row && b.t === 'fence') { // koko yhtenäinen aitarivi
+        const seen = new Set([b.id]); list = [];
+        const stack = [b];
+        while (stack.length && list.length < 80) {
+          const f = stack.pop(); list.push(f);
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+            const x = f.tx + dx, y = f.ty + dy; if (!inb(x, y)) continue;
+            const n = S.ents.get(S.occ[y * MW + x]); if (n && n.t === 'fence' && n.o === o && !seen.has(n.id)) { seen.add(n.id); stack.push(n); }
+          }
+        }
+      }
+      const back = { w: 0, f: 0, g: 0 };
+      for (const e of list) {
+        const cost = BT[e.t].cost || {}, k = e.done ? 0.5 : 1;
+        for (const r in cost) back[r] += Math.floor(cost[r] * k);
+        for (const q of e.q || []) for (const r in UT[q].cost) back[r] += UT[q].cost[r];
+        S.ents.delete(e.id); markBld(S, e, false);
+      }
+      for (const r in back) P.res[r] += back[r];
+      recount(S);
+      const txt = Object.entries(back).filter(([, v]) => v > 0).map(([r, v]) => v + RES_E[r]).join(' ');
+      msg(S, '🪓 Purettu' + (list.length > 1 ? ' ' + list.length + ' osaa' : ': ' + BT[b.t].n) + (txt ? ', takaisin ' + txt : ''), o);
       break;
     }
     case 'cancel': {
@@ -728,7 +784,7 @@ function spawnWave(S) {
   const camps = S.camps.map(id => S.ents.get(id)).filter(Boolean);
   if (!camps.length) return;
   const n = ++S.wave.n, D = dget(S);
-  const size = Math.min(D.cap + 6 * (S.nP - 1), Math.round(D.size(n) * (1 + 0.15 * (S.nP - 1))));
+  const size = Math.min(D.cap + 6 * (S.nP - 1), Math.round(D.size(n) * (1 + 0.15 * (S.nP - 1)) * (S.mode === 'adv' ? 1.3 : 1)));
   // vuorotellen jokaisen pelaajan kylään (ohitetaan ne, joilla ei ole rakennuksia)
   let tp = (n - 1) % S.nP;
   for (let k = 0; k < S.nP; k++) { const c = (n - 1 + k) % S.nP; if ([...S.ents.values()].some(e => e.kind === 'b' && e.o === c)) { tp = c; break; } }
@@ -744,7 +800,7 @@ function spawnWave(S) {
     const u = spawnUnit(S, t, BAN, camp);
     u.ord = { k: 'atk', id: target.id, raid: true };
   }
-  msg(S, '⚠️ Rosvoaalto ' + n + ' (' + size + ' rosvoa) lähti kohti: ' + S.pl[tp].name + '!', -1, { snd: 'alert', x: Math.round(center(target)[0]), y: Math.round(center(target)[1]) });
+  if (S.mode !== 'adv') msg(S, '⚠️ Rosvoaalto ' + n + ' (' + size + ' rosvoa) lähti kohti: ' + S.pl[tp].name + '!', -1, { snd: 'alert', x: Math.round(center(target)[0]), y: Math.round(center(target)[1]) });
 }
 
 // Jumivahti: jos hahmo yrittää liikkua mutta ei etene sekunnissa, se hakee uuden reitin;
@@ -770,24 +826,32 @@ function watchStuck(S, u, dt) {
 }
 
 function separate(S) {
-  const us = [];
-  for (const e of S.ents.values()) if (e.kind === 'u') us.push(e);
-  const R = 13;
-  for (let i = 0; i < us.length; i++) {
-    const a = us[i];
-    for (let j = i + 1; j < us.length; j++) {
-      const b = us[j];
-      const dx = b.x - a.x, dy = b.y - a.y;
-      if (Math.abs(dx) > R || Math.abs(dy) > R) continue;
-      const d = Math.hypot(dx, dy) || 0.01;
-      if (d >= R) continue;
-      const p = (R - d) * 0.25, nx = dx / d * p, ny = dy / d * p;
-      // liikkuvat hahmot saavat kulkea toistensa läpi; vain paikallaan olevia tönäistään
-      const am = a.path && a.pi < a.path.length, bm = b.path && b.pi < b.path.length;
-      if (am || bm) continue;
-      const aw = a.act >= 2 && a.act !== 5, bw = b.act >= 2 && b.act !== 5;
-      if (!aw && walkableAt(S, a.x - nx, a.y - ny, a.o)) { a.x -= nx; a.y -= ny; }
-      if (!bw && walkableAt(S, b.x + nx, b.y + ny, b.o)) { b.x += nx; b.y += ny; }
+  // ruudukko: verrataan vain saman ja viereisten ruutujen hahmoja (nopea myös isolla joukolla)
+  const R = 13, cell = new Map();
+  for (const e of S.ents.values()) if (e.kind === 'u') { const k = (Math.floor(e.x / TILE) << 12) | Math.floor(e.y / TILE); let a = cell.get(k); if (!a) cell.set(k, a = []); a.push(e); }
+  for (const [k, list] of cell) {
+    const cx = k >> 12, cy = k & 4095;
+    for (let dy = 0; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (dy === 0 && dx < 0) continue;
+      const other = dx === 0 && dy === 0 ? list : cell.get(((cx + dx) << 12) | (cy + dy));
+      if (!other) continue;
+      for (let i = 0; i < list.length; i++) {
+        const a = list[i];
+        for (let j = other === list ? i + 1 : 0; j < other.length; j++) {
+          const b = other[j];
+          const ddx = b.x - a.x, ddy = b.y - a.y;
+          if (Math.abs(ddx) > R || Math.abs(ddy) > R) continue;
+          const d = Math.hypot(ddx, ddy) || 0.01;
+          if (d >= R) continue;
+          // liikkuvat hahmot saavat kulkea toistensa läpi; vain paikallaan olevia tönäistään
+          const am = a.path && a.pi < a.path.length, bm = b.path && b.pi < b.path.length;
+          if (am || bm) continue;
+          const p = (R - d) * 0.25, nx = ddx / d * p, ny = ddy / d * p;
+          const aw = a.act >= 2 && a.act !== 5, bw = b.act >= 2 && b.act !== 5;
+          if (!aw && walkableAt(S, a.x - nx, a.y - ny, a.o)) { a.x -= nx; a.y -= ny; }
+          if (!bw && walkableAt(S, b.x + nx, b.y + ny, b.o)) { b.x += nx; b.y += ny; }
+        }
+      }
     }
   }
 }
@@ -813,7 +877,7 @@ function step(S, dt) {
   }
   if (S.time >= S.wave.next) {
     spawnWave(S);
-    S.wave.next = S.time + dget(S).every;
+    S.wave.next = S.time + dget(S).every * (S.mode === 'adv' ? 1.6 : 1);
   }
   S.chkT += dt;
   if (S.chkT > 1) {
@@ -838,4 +902,4 @@ function makeSnap(S, fxs, ms) {
   return s;
 }
 
-if (typeof module !== 'undefined') module.exports = { dims, bdim, markBld, addBld, newUnit, newGame, step, applyCmd, makeSnap, genMap, TYPES, UT, BT, TILE, MW, MH, BASES, CAMPS, canPlace, maxHp, DIFF, MAPS };
+if (typeof module !== 'undefined') module.exports = { setupWorld, GMODES, get MW() { return MW; }, get N() { return N; }, get BASES() { return BASES; }, get CAMPS() { return CAMPS; }, dims, bdim, markBld, addBld, newUnit, newGame, step, applyCmd, makeSnap, genMap, TYPES, UT, BT, TILE, MH, canPlace, maxHp, DIFF, MAPS };
