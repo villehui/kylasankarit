@@ -692,7 +692,7 @@ function quickSelect(t) {
   const b = list[(quickIdx[t] = ((quickIdx[t] ?? -1) + 1)) % list.length];
   sel = [b.id]; centerOn(...center(b)); panelSig = ''; updatePanel(); beep('click');
 }
-const ACT_TXT = ['odottaa', 'kävelee', 'kerää', 'rakentaa', 'taistelee', 'vie tavaraa', 'korjaa'];
+const ACT_TXT = ['odottaa', 'kävelee', 'kerää', 'rakentaa', 'taistelee', 'vie tavaraa', 'korjaa', 'poimii marjoja', 'kalastaa', 'viljelee peltoa'];
 // Pitkä painallus (0,5 s) tekee eri toiminnon kuin lyhyt, esim. kouluttaa viisi kerralla
 function fenceRow(b) {
   const seen = new Set([b.id]), out = [], st = [b];
@@ -903,6 +903,7 @@ $('#bHome').onclick = () => {
   else { const b = BASES[me]; centerOn((b.tx + 1.5) * TILE, (b.ty + 1.5) * TILE); }
 };
 $('#bPause').onclick = () => sendCmd({ c: 'pause' });
+$('#bQuit').onclick = () => { saveGame(); showQuit(); };
 const SND_ICON = ['🔇', '🔊', '🎵'], SND_TXT = ['🔇 Kaikki äänet pois', '🔊 Vain äänitehosteet (ei musiikkia)', '🎵 Musiikki ja äänet päällä'];
 $('#bSnd').textContent = SND_ICON[Snd.mode];
 $('#bSnd').onclick = () => { sndInit(); const m = (Snd.mode + 2) % 3; sndSetMode(m); $('#bSnd').textContent = SND_ICON[m]; toast(SND_TXT[m]); };

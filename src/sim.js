@@ -657,7 +657,7 @@ function updUnit(S, u, dt) {
       if (u.ca > 0 && u.ct !== key) { goDrop(S, u); break; }
       const cx = (g % MW + 0.5) * TILE, cy = (((g / MW) | 0) + 0.5) * TILE;
       if (Math.max(Math.abs(u.x - cx), Math.abs(u.y - cy)) <= TILE * 1.1) {
-        u.path = null; u.act = 2; u.ct = key; u.dir = cx < u.x ? -1 : 1;
+        u.path = null; u.act = S.rt[g] === 3 ? 7 : S.rt[g] === 4 ? 8 : 2; u.ct = key; u.dir = cx < u.x ? -1 : 1;
         const rate = (key === 'w' ? 0.9 : key === 'g' ? 0.8 : S.rt[g] === 4 ? 0.85 : 1.0) * S.gm;
         u.acc += rate * dt;
         while (u.acc >= 1 && S.ra[g] > 0 && u.ca < 10) { u.acc -= 1; u.ca++; S.ra[g]--; }
@@ -682,7 +682,7 @@ function updUnit(S, u, dt) {
       if (!f || !f.done) { u.ord = { k: 'idle' }; break; }
       if (u.ca >= 10 || (u.ca > 0 && u.ct !== 'f')) { goDrop(S, u); break; }
       if (distRect(u.x, u.y, f) <= 2) {
-        u.path = null; u.act = 2; u.ct = 'f';
+        u.path = null; u.act = 9; u.ct = 'f';
         u.acc += 0.7 * S.gm * dt;
         while (u.acc >= 1 && u.ca < 10) { u.acc -= 1; u.ca++; }
         break;

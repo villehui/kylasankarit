@@ -131,6 +131,7 @@ function foot(g,t,o){
   // lähempi jalka
   walkLeg(g,1,HIP,ph,mv,legc,boot,false);
   if(k=='sword'){const s=mv?Math.sin(ph):0;dot(g,1+s*5+1.5,HIP+9-(mv?Math.max(0,-Math.cos(ph))*3:0),2.4,'#d3dbe2',1.5)}
+  const drawHead=()=>{
   // pää
   const hx=1,hy=HIP-34;
   dot(g,hx,hy,5.5,skin,2.5);dot(g,hx+3,hy-.5,.9,INK);
@@ -140,6 +141,8 @@ function foot(g,t,o){
   else if(k=='archer'){curve(g,[[hx-7,hy+3],[hx-8,hy-9,hx,hy-9.5],[hx+7,hy-9,hx+6.5,hy-2],[hx+3,hy-4,hx-1,hy-1],[hx-3,hy+2,hx-7,hy+3]],'#3d5a2a',2.5);path(g,[hx-6,hy-6,hx-13+cw,hy-2,hx-7,hy-1],'#3d5a2a',2);path(g,[hx+1,hy-8,hx-3,hy-15,hx-1,hy-8.5],'#c33',1.5)}
   else if(k=='vil'){curve(g,[[hx-11,hy-3],[hx,hy-6,hx+11,hy-3],[hx+6,hy-1,hx,hy-2],[hx-6,hy-1,hx-11,hy-3]],'#e6c36a',2);curve(g,[[hx-5,hy-4],[hx-5,hy-11,hx,hy-11],[hx+5,hy-11,hx+5,hy-4]],'#e6c36a',2);ln(g,hx-5,hy-5,hx+5,hy-5,'#b5452a',1.6);path(g,[hx+2,hy+2,hx+5.5,hy+1.5,hx+4,hy+5],'#7a4a20',0)}
   else{curve(g,[[hx-7,hy+3],[hx-8,hy-9,hx,hy-9.5],[hx+7,hy-9,hx+6.8,hy+1],[hx+3,hy-1.5,hx-1,hy-1],[hx-3,hy+2,hx-7,hy+3]],'#2a1814',2.5);path(g,[hx-.5,hy-.5,hx+6.3,hy-.5,hx+6,hy+4,hx-.5,hy+4],'#1a0d0a',0);dot(g,hx+3.5,hy-2.2,.9,'#fff');path(g,[hx-6,hy-5,hx-13+cw,hy+2,hx-6,hy],'#2a1814',2)}
+  };
+  const drawHand=()=>{
   // lähempi käsi
   if(k=='sword'){const sx=-1,sy=HIP-16;seg(g,1,HIP-23,4,HIP-14,STEEL_D,3.6);
     curve(g,[[sx-4,sy-8],[sx+6,sy-8],[sx+6,sy+2],[sx+6,sy+8,sx+1,sy+11],[sx-4,sy+8,sx-4,sy+2]],TC,2.5);g.lineWidth=1.5;g.strokeStyle='#e3e9ee';g.stroke();
@@ -151,24 +154,51 @@ function foot(g,t,o){
     seg(g,1,HIP-21,bx-3-dr,by,ban?'#6a2a1e':'#4f6b3a',3.2);dot(g,bx-2.5-dr,by,2,skin,1.5);
     if(atk||!mv){ln(g,bx-4-dr,by,bx+12,by,'#c8b28a',1.3);path(g,[bx+12,by-1.8,bx+15,by,bx+12,by+1.8],'#9aa5b0',0)}}
   else if(k=='vil'){
-    // kirves olalla: ohut varsi ylös olan yli, iso kiiltävä terä ylhäällä
-    const a=atk?-2.6+Math.max(0,Math.sin(t*7))*2.4:1.75;
-    seg(g,1,HIP-23,5,HIP-15,TC,3.6);
-    g.save();g.translate(5.5,HIP-14.5);g.rotate(a);
-    seg(g,-4,0,19,0,'#a0703a',1.5);
-    curve(g,[[15,1.2],[16,4,15,7],[19,9.5,23,8.5],[21.5,3,23,-1.5],[19,-1,16,-1.5],[15,-1.2]],'#c9d1d8',1.6);
-    ln(g,22.4,7.8,21.8,-.8,'#f4f7fa',1.2);
-    path(g,[14,-1.6,17,-1.6,17,1.6,14,1.6],'#5a5048',1);
-    g.restore();dot(g,5.5,HIP-14.5,2.2,skin,1.5);}
+    const tool=o.tool||'axe', S7=Math.sin(t*7), up=Math.max(0,S7);
+    const handAt=(a,r,draw)=>{ // r: 0 = käsi alhaalla, 1 = työkalu nostettu (käsi nousee pään yläpuolelle, terä pään taakse)
+      const hx=5.5-r*2.5,hy=HIP-14.5-r*13;
+      seg(g,1,HIP-23,hx,hy,TC,3.6);g.save();g.translate(hx,hy);g.rotate(a);draw();g.restore();dot(g,hx,hy,2.2,skin,1.5)};
+    const wood='#a0703a';
+    if(tool==='axe'){ // puu: kirves, terä lyöntisuuntaan
+      handAt(atk?-2.6+up*2.4:1.75,atk?1-up:0,()=>{seg(g,-4,0,19,0,wood,1.5);
+        curve(g,[[15,1.2],[16,4,15,7],[19,9.5,23,8.5],[21.5,3,23,-1.5],[19,-1,16,-1.5],[15,-1.2]],'#c9d1d8',1.6);
+        ln(g,22.4,7.8,21.8,-.8,'#f4f7fa',1.2);path(g,[14,-1.6,17,-1.6,17,1.6,14,1.6],'#5a5048',1)});
+    }else if(tool==='pick'){ // kulta: hakku, kaksi kärkeä
+      handAt(atk?-2.5+up*2.5:1.75,atk?1-up:0,()=>{seg(g,-4,0,18,0,wood,1.5);
+        curve(g,[[17,-10],[21,-4,20.5,0],[21,4,17,10],[18.5,4,18,0],[18.5,-4,17,-10]],'#9aa5b0',1.6);
+        ln(g,18,-9,19.6,-1,'#e3e9ee',.9);path(g,[16.5,-1.6,19.5,-1.6,19.5,1.6,16.5,1.6],'#5a5048',1)});
+    }else if(tool==='hoe'){ // pelto: kuokka maata vasten
+      handAt(atk?-1.9+up*2.2:1.75,atk?(1-up)*.6:0,()=>{seg(g,-6,0,22,0,wood,1.5);path(g,[20,0,24,0,25,8,21,8],'#9aa5b0',1.6);ln(g,24.2,1,24.8,7.4,'#e3e9ee',.8)});
+    }else if(tool==='hammer'){ // rakentaminen ja korjaus: vasara
+      handAt(atk?-2.2+up*1.7:1.75,atk?(1-up):0,()=>{seg(g,-2,0,10,0,wood,1.6);path(g,[9,-4.5,14,-4.5,14,4.5,9,4.5],'#7d8790',1.6);ln(g,13.3,-3.6,13.3,3.6,'#c9d1d8',.9)});
+    }else if(tool==='basket'){ // marjat: kori lanteella, käsi poimii
+      curve(g,[[-3,HIP-7],[10,HIP-7],[9,HIP+2,7,HIP+3],[0,HIP+3],[-2,HIP+2,-3,HIP-7]],'#c08a4a',1.8);
+      for(let i=0;i<4;i++)dot(g,-.5+i*2.6,HIP-7.5-(i%2),1.6,'#6a2c8a',.8);
+      ln(g,-1,HIP-3,9,HIP-3,'#8a5a2a',1);g.beginPath();g.arc(3.5,HIP-7,5.5,Math.PI,0);g.lineWidth=1.4;g.strokeStyle='#8a5a2a';g.stroke();
+      const hx=11+(atk?S7*1.5:0),hy=HIP-17+(atk?up*6:3);
+      seg(g,1,HIP-23,hx,hy,TC,3.4);dot(g,hx,hy,2.2,skin,1.5);dot(g,hx+1.5,hy-1.5,1.4,'#6a2c8a',.8);
+    }else if(tool==='rod'){ // kala: onki veteen, koho keinuu
+      const bob=Math.sin(t*7)*1.2,hx=9,hy=HIP-16;
+      seg(g,1,HIP-23,hx,hy,TC,3.4);
+      const tx=38,ty=HIP-42+bob*.4;
+      seg(g,hx-3,hy+3,tx,ty,'#8a5a2a',1);
+      g.lineWidth=.7;g.strokeStyle='#eee';g.beginPath();g.moveTo(tx,ty);g.quadraticCurveTo(tx+5,ty+18,tx+4,-6+bob);g.stroke();
+      dot(g,tx+4,-6+bob,1.8,'#e23b2a',.8);path(g,[tx+2.4,-6+bob,tx+5.6,-6+bob,tx+4,-4+bob],'#fff',0);
+      dot(g,hx,hy,2.2,skin,1.5);
+    }
+  }
   else{seg(g,1,HIP-23,6,HIP-14,'#6a2a1e',3.6);dot(g,6.5,HIP-13.5,2.2,skin,1.5)}
+  };
+  // kyläläisen työkalu kulkee pään takaa, muilla käsi on pään edessä
+  if(k==='vil'){drawHand();drawHead();}else{drawHead();drawHand();}
   g.restore();
 }
 
-  const FOOT = { s: 0.5, b: [-24, -80, 36, 8] }, HORSE = { s: 0.4, b: [-54, -140, 58, 16] };
+  const FOOT = { s: 0.5, b: [-24, -80, 36, 8] }, VIL = { s: 0.5, b: [-24, -80, 50, 8] }, HORSE = { s: 0.4, b: [-54, -140, 58, 16] };
   const RES = 3, NF = 8, cache = new Map();
   let budget = 0;
-  function render(type, col, dark, ban, state, fr) {
-    const horse = type === 'knight' || type === 'brider', B = horse ? HORSE : FOOT;
+  function render(type, col, dark, ban, state, fr, tool) {
+    const horse = type === 'knight' || type === 'brider', B = horse ? HORSE : type === 'vil' ? VIL : FOOT;
     const [x0, y0, x1, y1] = B.b, k = B.s * RES;
     const c = document.createElement('canvas');
     c.width = Math.ceil((x1 - x0) * k); c.height = Math.ceil((y1 - y0) * k);
@@ -177,20 +207,20 @@ function foot(g,t,o){
     const per = atk ? 2 * Math.PI / 7 : 2 * Math.PI / 9, t = (fr / NF) * per + (atk ? per * 0.05 : 0);
     const kk = type === 'barcher' ? 'barcher' : type === 'bandit' ? 'bandit' : type === 'archer' ? 'archer' : type === 'sword' ? 'sword' : 'vil';
     if (horse) knight(g, t, { ban, col, dark, mv, atk });
-    else foot(g, t, { k: kk, ban, col, dark, mv, atk });
+    else foot(g, t, { k: kk, ban, col, dark, mv, atk: atk || (tool === 'rod'), tool });
     return { c, ox: x0 * B.s, oy: y0 * B.s, w: (x1 - x0) * B.s, h: (y1 - y0) * B.s };
   }
-  function get(type, o, col, dark, ban, state, fr) {
+  function get(type, o, col, dark, ban, state, fr, tool) {
     if (state === 0) fr = 0;
-    const key = type + '|' + o + '|' + state + '|' + fr;
+    const key = type + '|' + o + '|' + state + '|' + fr + '|' + (tool || '');
     let sp = cache.get(key);
     if (sp) return sp;
     if (budget <= 0) { // liian monta uutta kuvaa tässä ruudussa: käytä seisova asento, jos se on jo valmiina
-      const idle = cache.get(type + '|' + o + '|0|0');
+      const idle = cache.get(type + '|' + o + '|0|0|');
       if (idle) return idle;
     }
     budget--;
-    sp = render(type, col, dark, ban, state, fr); cache.set(key, sp);
+    sp = render(type, col, dark, ban, state, fr, tool); cache.set(key, sp);
     return sp;
   }
   return { get, frame() { budget = 14; }, NF };

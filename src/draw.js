@@ -147,7 +147,9 @@ function drawUnit(g, e, x, y, t, selected) {
   const state = mv ? 1 : atk ? 2 : 0;
   const per = atk ? 2 * Math.PI / 7 : 2 * Math.PI / 9;
   const fr = Math.floor(((t + e.id * 0.13) / per) * UNITGFX.NF) % UNITGFX.NF;
-  const sp = UNITGFX.get(e.t, e.o, col, dark, bandit, state, fr);
+  let tool = '';
+  if (e.t === 'vil' && state === 2) tool = e.act === 2 ? (e.ct === 'g' ? 'pick' : 'axe') : e.act === 7 ? 'basket' : e.act === 8 ? 'rod' : e.act === 9 ? 'hoe' : e.act === 3 || e.act === 6 ? 'hammer' : 'axe';
+  const sp = UNITGFX.get(e.t, e.o, col, dark, bandit, state, fr, tool);
   const fy = y + 10; // jalat
   if (selected) { g.strokeStyle = '#ffe14d'; g.lineWidth = 2; g.beginPath(); g.ellipse(x, fy - 1, d.horse ? 17 : 10, d.horse ? 6 : 4.5, 0, 0, Math.PI * 2); g.stroke(); }
   if (e.dir < 0) { g.save(); g.translate(x, fy); g.scale(-1, 1); g.drawImage(sp.c, sp.ox, sp.oy, sp.w, sp.h); g.restore(); }

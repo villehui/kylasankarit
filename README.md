@@ -28,6 +28,7 @@ Yksin voi pelata painamalla **🎮 Pelaa yksin**.
 
 ## Jos peli sulkeutuu vahingossa
 
+- Peli lopetetaan tauon kautta: ⏸ → **🚪 Lopeta peli**. Tämä toimii myös, kun peli on asennettu puhelimeen sovelluksena.
 - Pelin aikana takaisin-ele ei sulje peliä heti, vaan peli kysyy ensin: *Lopetetaanko peli?*
 - Pelin pyörittäjän puhelin (yksinpeli tai pelin luoja) tallentaa tilanteen muutaman sekunnin välein. Kun peli avataan uudelleen, valikossa näkyy **▶️ Jatka peliä**, ja peli jatkuu tauolla samasta kohdasta. Yhteispelissä yritetään saada sama koodi takaisin, jotta kaverit pääsevät mukaan entisellä koodilla.
 - Liittyjän valikossa näkyy **🔌 Palaa peliin 1234**, joka vie suoraan takaisin omaan kylään. Jos yhteys vain katkeaa, peli yrittää yhdistää uudelleen itsestään.
