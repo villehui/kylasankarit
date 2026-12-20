@@ -36,9 +36,32 @@ const Net = { peer: null, bc: null, host: null, clients: [] }; // clients: {cid,
 let lastSnapRecv = 0, joinCode = '', lobbyNames = [];
 let myCid = '';
 try { const st = LOCAL ? sessionStorage : localStorage; myCid = st.getItem('ks_cid') || ''; if (!myCid) { myCid = Math.random().toString(36).slice(2, 10); st.setItem('ks_cid', myCid); } } catch (e) { myCid = Math.random().toString(36).slice(2, 10); }
-function sendTo(c, o) { if (c && c.open) { try { c.send(o); } catch (e) {} } }
+// Isot viestit (esim. Seikkailun aloitusviesti ~30 kt) pilkotaan osiin: osa puhelimista ei välitä
+// WebRTC-datakanavassa yli 16 kt:n viestejä, jolloin liittyjä jäi odottamaan pelin alkua.
+const CHUNK = 8000;
+let chunkId = 0;
+function sendTo(c, o, str) {
+  if (!c || !c.open) return;
+  try {
+    if (LOCAL) { c.send(o); return; }
+    const s = str || JSON.stringify(o);
+    if (s.length <= CHUNK) { c.send(o); return; }
+    const id = ++chunkId, n = Math.ceil(s.length / CHUNK);
+    for (let i = 0; i < n; i++) c.send({ t: 'ck', id, i, n, p: s.slice(i * CHUNK, (i + 1) * CHUNK) });
+  } catch (e) { console.warn('send failed', e); }
+}
+const chunkBufs = new WeakMap();
+function unchunk(c, d) { // palauttaa koko viestin, kun kaikki osat ovat tulleet, muuten null
+  if (!d || d.t !== 'ck') return d;
+  let m = chunkBufs.get(c); if (!m) chunkBufs.set(c, m = {});
+  const b = m[d.id] || (m[d.id] = { n: d.n, got: 0, parts: [] });
+  if (b.parts[d.i] === undefined) { b.parts[d.i] = d.p; b.got++; }
+  if (b.got < b.n) return null;
+  delete m[d.id];
+  try { return JSON.parse(b.parts.join('')); } catch (e) { return null; }
+}
 function netSend(o) { sendTo(Net.host, o); } // liittyjä -> isäntä
-function broadcast(o) { for (const cl of Net.clients) sendTo(cl.conn, o); }
+function broadcast(o) { if (!Net.clients.length) return; const str = LOCAL ? '' : JSON.stringify(o); for (const cl of Net.clients) sendTo(cl.conn, o, str); }
 function randCode() { return String(1000 + Math.floor(Math.random() * 9000)); }
 
 function hostListen(code, cb, keep) {
@@ -68,7 +91,7 @@ function hostListen(code, cb, keep) {
   });
   peer.on('disconnected', () => setTimeout(() => { if (!peer.destroyed) try { peer.reconnect(); } catch (e) {} }, 1500));
   peer.on('connection', c => {
-    c.on('data', d => hostData(c, d));
+    c.on('data', d => { d = unchunk(c, d); if (d) hostData(c, d); });
     c.on('close', () => clientClosed(c));
   });
 }
@@ -90,7 +113,7 @@ function joinGame(code, cb) {
     const c = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
     Net.host = c;
     c.on('open', () => { opened = true; lastSnapRecv = performance.now(); c.send({ t: 'hello', name: myName, cid: myCid }); cb.open(); });
-    c.on('data', d => clientData(d));
+    c.on('data', d => { d = unchunk(c, d); if (d) clientData(d); });
     c.on('close', () => { if (Net.host === c) cb.closed(); });
     setTimeout(() => { if (!opened) cb.err('timeout'); }, 15000);
   });
@@ -1057,7 +1080,7 @@ function showHost() {
   $('#hStart').onclick = () => { if (hostReady) startHost(); };
   hostListen(randCode(), {
     ready: code => { hostCode = code; hostReady = true; $('#hcode').textContent = code; updateLobby(); },
-    err: e => { $('#hstat').textContent = '😕 Yhteys palvelimeen ei onnistunut (' + e + '). Tarkista netti ja yritä uudelleen.'; },
+    err: e => { const el = $('#hstat'); if (el) el.textContent = '😕 Yhteys palvelimeen ei onnistunut (' + e + '). Tarkista netti ja yritä uudelleen.'; else console.warn('peer server', e); },
   });
 }
 function updateLobby() {
