@@ -102,7 +102,7 @@ function joinGame(code, cb) {
     const bc = new BroadcastChannel('ks-' + code); Net.bc = bc;
     Net.host = { open: true, send(o) { bc.postMessage({ from: myCid, d: o }); }, close() {} };
     bc.onmessage = ev => { const m = ev.data; if (m.from === 'h' && m.to === myCid) clientData(m.d); };
-    setTimeout(() => { netSend({ t: 'hello', name: myName, cid: myCid }); cb.open(); }, 50);
+    setTimeout(() => { netSend({ t: 'hello', name: myName, cid: myCid, v: MY_VER }); cb.open(); }, 50);
     return;
   }
   if (typeof Peer === 'undefined') { cb.err('nolib'); return; }
@@ -112,7 +112,7 @@ function joinGame(code, cb) {
   peer.on('open', () => {
     const c = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
     Net.host = c;
-    c.on('open', () => { opened = true; lastSnapRecv = performance.now(); c.send({ t: 'hello', name: myName, cid: myCid }); cb.open(); });
+    c.on('open', () => { opened = true; lastSnapRecv = performance.now(); c.send({ t: 'hello', name: myName, cid: myCid, v: MY_VER }); cb.open(); });
     c.on('data', d => { d = unchunk(c, d); if (d) clientData(d); });
     c.on('close', () => { if (Net.host === c) cb.closed(); });
     setTimeout(() => { if (!opened) cb.err('timeout'); }, 15000);
@@ -120,17 +120,27 @@ function joinGame(code, cb) {
   peer.on('error', err => { console.warn('peer error', err.type); if (!opened) cb.err(err.type === 'peer-unavailable' ? 'notfound' : err.type); });
 }
 
+const MY_VER = typeof GAME_VER !== 'undefined' ? GAME_VER : 'dev';
+const OLD_VER_TXT = 'Sinulla ja isännällä on eri versio pelistä. Lataa sivu uudelleen. Jos peli on asennettu sovellukseksi, sulje se kokonaan ja avaa uudestaan.';
+function verWarn(d) { // liittyjä: isännän versio eri kuin oma
+  if (!d.v || d.v === MY_VER) return false;
+  const el = $('#jstat');
+  if (el) el.innerHTML = '⚠️ ' + OLD_VER_TXT + '<br><button class="big2" onclick="location.reload()" style="margin-top:8px">🔄 Lataa uudelleen</button>';
+  else toast('⚠️ ' + OLD_VER_TXT);
+  return true;
+}
 function lobbyList() { return [myName || 'Pelaaja 1', ...Net.clients.map(c => c.name)]; }
 function hostData(conn, d) {
   if (d.t === 'hello') {
     const name = String(d.name || 'Kaveri').slice(0, 12), cid = String(d.cid || '');
+    if (d.v !== MY_VER) toast('⚠️ ' + name + ' käyttää eri versiota pelistä. Hänen pitää ladata sivu uudelleen (asennettu sovellus suljetaan kokonaan ja avataan uudestaan).');
     let cl = Net.clients.find(c => c.cid === cid);
     if (!S) { // aula
       if (!cl) {
         if (Net.clients.length >= MAXP - 1) { sendTo(conn, { t: 'full' }); return; }
         cl = { cid, name, conn, slot: 0 }; Net.clients.push(cl); beep('done');
       } else { cl.conn = conn; cl.name = name; }
-      broadcast({ t: 'lobby', players: lobbyList() }); updateLobby();
+      broadcast({ t: 'lobby', players: lobbyList(), v: MY_VER }); updateLobby();
       return;
     }
     // peli käynnissä: palaava pelaaja tai vapaa paikka
@@ -149,14 +159,15 @@ function hostData(conn, d) {
 function clientClosed(conn) {
   const cl = Net.clients.find(c => c.conn === conn); if (!cl) return;
   cl.conn = null;
-  if (!S) { Net.clients.splice(Net.clients.indexOf(cl), 1); broadcast({ t: 'lobby', players: lobbyList() }); updateLobby(); }
+  if (!S) { Net.clients.splice(Net.clients.indexOf(cl), 1); broadcast({ t: 'lobby', players: lobbyList(), v: MY_VER }); updateLobby(); }
   else if (cl.slot) toast('📴 ' + S.pl[cl.slot].name + ' putosi pelistä. Hän voi liittyä uudestaan samalla koodilla.');
 }
 function sendStart(cl) {
-  sendTo(cl.conn, { t: 'start', seed: S.seed, nP: S.nP, diff: S.diff, map: S.map, gm: S.mode, rt: Array.from(S.rt), code: hostCode, you: cl.slot });
+  sendTo(cl.conn, { t: 'start', v: MY_VER, seed: S.seed, nP: S.nP, diff: S.diff, map: S.map, gm: S.mode, rt: Array.from(S.rt), code: hostCode, you: cl.slot });
 }
 function clientData(d) {
   lastSnapRecv = performance.now();
+  if ((d.t === 'lobby' || d.t === 'start') && verWarn(d)) return;
   if (d.t === 'lobby') { lobbyNames = d.players || []; const el = $('#jstat'); if (el) el.innerHTML = '✅ Yhdistetty! Odotetaan että ' + esc(lobbyNames[0] || 'isäntä') + ' aloittaa pelin…' + lobbyHtml(lobbyNames); }
   else if (d.t === 'start') {
     V = makeClientView(d); me = d.you | 0; mode = 'client'; reconnTries = 0;
@@ -1048,7 +1059,7 @@ function showMenu() {
     <button class="big blue" id="mJoin">🔑 Liity kaverin peliin</button>
     <div class="row"><button class="big2" id="mSolo">🎮 Pelaa yksin</button><button class="big2" id="mHelp">❓ Ohjeet</button></div>`}
     ${lastStage ? `<p class="warn">⚠️ Edellinen käynnistys jäi kesken kohdassa: <b>${esc(lastStage)}</b>${lastErr ? '<br><small>' + esc(lastErr.slice(0, 160)) + '</small>' : ''}</p>` : ''}
-    <p class="disc">Harrastusprojekti: omaan käyttöön tehty testipeli. Peliä ei myydä eikä sillä ole kaupallista tarkoitusta.</p>
+    <p class="disc">Harrastusprojekti: omaan käyttöön tehty testipeli. Peliä ei myydä eikä sillä ole kaupallista tarkoitusta. <span style="opacity:.7">Versio ${MY_VER}</span></p>
   </div>`);
   const setD = d => { diff = d; try { localStorage.setItem('ks_diff', d); } catch (e) {} document.querySelectorAll('[data-d]').forEach(b => b.classList.toggle('on', b.dataset.d === d)); };
   setD(diff);
