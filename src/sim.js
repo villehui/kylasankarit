@@ -8,7 +8,8 @@ const MAXP = 4;
 const PCOL = ['#2f7df6', '#f39c12', '#9b4fd1', '#14b8a6', '#c0392b'];
 const PCOL_D = ['#1b4ea8', '#a8650a', '#61268f', '#0b7568', '#6e1b12'];
 const PDOT = ['🔵', '🟠', '🟣', '🟢'];
-const TYPES = ['vil', 'sword', 'archer', 'knight', 'bandit', 'barcher', 'brider', 'tc', 'house', 'farm', 'store', 'barracks', 'stable', 'tower', 'camp'];
+const TYPES = ['vil', 'sword', 'archer', 'knight', 'bandit', 'barcher', 'brider', 'tc', 'house', 'farm', 'store', 'barracks', 'stable', 'tower', 'camp', 'fence', 'gate'];
+// HUOM: jokaisen hahmon ja rakennuksen pitää olla tässä listassa, muuten se ei siirry moninpelissä kavereille
 const TIDX = Object.fromEntries(TYPES.map((t, i) => [t, i]));
 const UT = {
   vil:    { n: 'Kyläläinen', e: '🧑‍🌾', hp: 30, atk: 3, rng: 0.7, cd: 1.5, sp: 1.7, sight: 5, cost: { f: 50 }, time: 10 },

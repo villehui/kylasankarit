@@ -181,6 +181,7 @@ function applySnap(s) {
   const seen = new Set();
   for (const a of s.e) {
     const id = a[0], t = TYPES[a[1]];
+    if (!t) continue; // tuntematon tyyppi (esim. eri versio): ohitetaan, ettei peli kaadu
     let x = V.ents.get(id);
     if (!x || x.t !== t) { x = { id, t, o: a[2], kind: BT[t] ? 'b' : 'u' }; if (x.kind === 'u') { x.px = a[3]; x.py = a[4]; x.x = a[3]; x.y = a[4]; } V.ents.set(id, x); }
     if (x.kind === 'u') {
